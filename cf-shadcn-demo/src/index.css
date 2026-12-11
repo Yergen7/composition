@@ -6,6 +6,10 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    --color-viz-series: #257de0;
+    --color-status-good: #0aac23;
+    --color-status-warning: #fbb315;
+    --color-status-critical: #dc3c3d;
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);

@@ -1,17 +1,14 @@
-﻿export default {
+import type { InventoryResponse } from '../shared/inventory.ts'
+import { products } from './products.ts'
+
+export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
 
-    if (url.pathname === '/api/hello') {
-      return Response.json({
-        message: 'Hello from Cloudflare Worker!',
-        runtime: 'workerd',
-        time: new Date().toISOString(),
-        colo: (request as Request & { cf?: { colo?: string } }).cf?.colo ?? 'local',
-      })
+    if (url.pathname === '/api/inventory' && request.method === 'GET') {
+      return Response.json({ products } satisfies InventoryResponse)
     }
 
     return new Response(null, { status: 404 })
   },
 }
-
