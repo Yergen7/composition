@@ -3,7 +3,8 @@
 Демо-дашборд склада: **Vite + React + TypeScript + Tailwind v4 + shadcn/ui + Cloudflare Vite plugin**.
 
 - **Обзор:** сводные показатели, остатки по категориям, список товаров, которые пора пополнить.
-- **Товары:** таблица с поиском, фильтром по категории и изменением остатка.
+- **Товары:** список товаров через `ProductRow` с кнопками − и +. Остатки лежат в общем state
+  (`useInventory()` в `App`), поэтому «Обзор» сразу видит изменения.
 
 Товары вымышленные и приходят из Worker'а (`GET /api/inventory`). Изменения остатков
 хранятся только в состоянии React и сбрасываются при перезагрузке страницы.
@@ -30,17 +31,12 @@ App                                   состояние: активный ра�
          │        └─ LowStockItem × N              {children}: статус и кнопка
          │           ├─ StockBadge
          │           └─ Button «+10»
-         └─ ProductsView              раздел «Товары»; состояние: поиск, категория
-            ├─ Toolbar                {children}
-            │  ├─ SearchField
-            │  └─ FilterGroup         {children}
-            │     └─ FilterButton × N {children}: название категории
-            └─ Panel «Товары»         {children}
-               └─ ProductTable | EmptyState        {children}
-                  └─ ProductRow × N                {children}: ячейка остатка
-                     ├─ StockBadge
-                     └─ StockStepper               {children}: количество
+         └─ Panel «Товары»            раздел «Товары»  {children}
+            └─ ProductRow × N         пропсы product и onAdjust; своего состояния нет
+               └─ Badge «мало»        когда остаток меньше минимума
 ```
+
+`views/products-view.tsx` (таблица с поиском и фильтром) осталась в проекте, но сейчас не подключена.
 
 `{children}` в дереве отмечает компоненты, которые получают содержимое через проп `children`.
 
@@ -48,9 +44,9 @@ App                                   состояние: активный ра�
 
 | Приём | Где | Зачем |
 | --- | --- | --- |
-| Контейнер | `DashboardLayout`, `Panel`, `StatGrid`, `Toolbar` | компонент задаёт оформление и не знает, что внутри |
-| Слот в строке | `ProductRow`, `LowStockItem` | родитель решает, какие действия показать в строке |
-| Значение | `StatCard`, `StockStepper`, `BarListItem` | можно передать текст или любую разметку |
+| Контейнер | `DashboardLayout`, `Panel`, `StatGrid` | компонент задаёт оформление и не знает, что внутри |
+| Слот в строке | `LowStockItem` | родитель решает, какие действия показать в строке |
+| Значение | `StatCard`, `BarListItem` | можно передать текст или любую разметку |
 | Функция (render prop) | `DataState` | `children(data)` вызывается только когда данные загружены |
 
 Благодаря этому данные и обработчики (`onAdjust`) передаются из `View` прямо в нужную
@@ -65,8 +61,9 @@ worker/products.ts       демо-данные
 cloudflare.config.ts     конфиг Worker'а для @cloudflare/vite-plugin (v2)
 src/
   App.tsx
-  views/                 разделы «Обзор» и «Товары»
+  views/                 раздел «Обзор» и неподключённая таблица товаров
   components/
+    ProductRow.tsx       строка товара с кнопками − и +
     layout/              каркас страницы
     common/              Panel, DataState, EmptyState
     overview/            StatCard, BarList, LowStockList

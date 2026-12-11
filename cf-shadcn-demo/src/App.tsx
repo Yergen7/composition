@@ -1,6 +1,7 @@
 import { LayoutDashboard, Package } from 'lucide-react'
 import { useState } from 'react'
 import { DataState } from '@/components/common/data-state'
+import { Panel } from '@/components/common/panel'
 import {
   DashboardLayout,
   PageContent,
@@ -8,9 +9,9 @@ import {
   Sidebar,
   SidebarItem,
 } from '@/components/layout/dashboard-layout'
+import { ProductRow } from '@/components/ProductRow'
 import { useInventory } from '@/hooks/use-inventory'
 import { OverviewView } from '@/views/overview-view'
-import { ProductsView } from '@/views/products-view'
 
 const views = {
   overview: { title: 'Обзор склада', label: 'Обзор', Icon: LayoutDashboard },
@@ -46,7 +47,13 @@ function App() {
             view === 'overview' ? (
               <OverviewView products={items} onAdjust={adjustStock} />
             ) : (
-              <ProductsView products={items} onAdjust={adjustStock} />
+              <Panel title="Товары" description={`Всего: ${items.length}`}>
+                <ul className="flex flex-col divide-y">
+                  {items.map((product) => (
+                    <ProductRow key={product.id} product={product} onAdjust={adjustStock} />
+                  ))}
+                </ul>
+              </Panel>
             )
           }
         </DataState>
