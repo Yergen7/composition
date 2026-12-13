@@ -11,6 +11,7 @@ import {
   SidebarItem,
 } from '@/components/layout/dashboard-layout'
 import { ProductRow } from '@/components/ProductRow'
+import { FilterButton, FilterGroup } from '@/components/products/toolbar'
 import { Input } from '@/components/ui/input'
 import { useInventory } from '@/hooks/use-inventory'
 import { OverviewView } from '@/views/overview-view'
@@ -21,14 +22,22 @@ const views = {
 }
 type ViewId = keyof typeof views
 
+const ALL = 'Все'
+
 function App() {
   const [view, setView] = useState<ViewId>('overview')
   const { products, error, retry, adjustStock } = useInventory()
   const [search, setSearch] = useState('')
+  const [category, setCategory] = useState(ALL)
 
-  // Оставляем товары, в названии которых есть введённый текст (регистр не важен).
-  const found = (products ?? []).filter((product) =>
-    product.name.toLowerCase().includes(search.toLowerCase()),
+  // Все категории из товаров, без повторов.
+  const categories = [ALL, ...new Set((products ?? []).map((product) => product.category))]
+
+  // Товар остаётся, если подходят и категория, и текст поиска (регистр не важен).
+  const found = (products ?? []).filter(
+    (product) =>
+      (category === ALL || product.category === category) &&
+      product.name.toLowerCase().includes(search.toLowerCase()),
   )
 
   return (
@@ -64,6 +73,19 @@ function App() {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
+                <div className="mb-3">
+                  <FilterGroup label="Категория">
+                    {categories.map((name) => (
+                      <FilterButton
+                        key={name}
+                        active={name === category}
+                        onSelect={() => setCategory(name)}
+                      >
+                        {name}
+                      </FilterButton>
+                    ))}
+                  </FilterGroup>
+                </div>
                 {found.length === 0 ? (
                   <EmptyState>Ничего не найдено</EmptyState>
                 ) : (
