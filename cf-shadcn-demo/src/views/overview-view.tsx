@@ -68,8 +68,8 @@ export function OverviewView({
                   details={`${p.sku} · остаток ${p.stock} из мин. ${p.minStock}`}
                 >
                   <StockBadge status={stockStatus(p)} />
-                  <Button size="sm" variant="outline" onClick={() => onAdjust(p.id, 10)}>
-                    +10
+                  <Button size="sm" variant="outline" onClick={() => onAdjust(p.id, 1)}>
+                    +1
                   </Button>
                 </LowStockItem>
               ))}

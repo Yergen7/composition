@@ -22,7 +22,7 @@ export function BarListItem({
   return (
     <li
       tabIndex={0}
-      className="group relative grid grid-cols-[7.5rem_1fr] items-center gap-3 rounded-sm text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group relative grid grid-cols-[minmax(0,11rem)_1fr] items-center gap-3 rounded-sm text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <span className="truncate text-muted-foreground">{label}</span>
       {/* The right padding holds the value label, so bar widths stay proportional. */}

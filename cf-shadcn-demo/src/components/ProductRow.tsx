@@ -17,7 +17,7 @@ export function ProductRow({
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-      <div>
+      <div className="min-w-0 flex-1">
         <p className="font-medium">{product.name}</p>
         <p className="text-muted-foreground">{product.category}</p>
       </div>

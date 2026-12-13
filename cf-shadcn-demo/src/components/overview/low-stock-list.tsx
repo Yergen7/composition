@@ -16,7 +16,7 @@ export function LowStockItem({
 }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-      <div>
+      <div className="min-w-0 flex-1">
         <p className="font-medium">{name}</p>
         <p className="text-muted-foreground">{details}</p>
       </div>
