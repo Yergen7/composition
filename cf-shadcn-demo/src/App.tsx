@@ -40,6 +40,9 @@ function App() {
       product.name.toLowerCase().includes(search.toLowerCase()),
   )
 
+  // Сколько товаров с остатком меньше минимума (по всему складу, без учёта фильтров).
+  const lowCount = (products ?? []).filter((product) => product.stock < product.minStock).length
+
   return (
     <DashboardLayout>
       <Sidebar title="Склад магазина компьютерной техники">
@@ -65,6 +68,7 @@ function App() {
               <OverviewView products={items} onAdjust={adjustStock} />
             ) : (
               <Panel title="Товары" description={`Показано: ${found.length} из ${items.length}`}>
+                <p className="mb-3 font-medium">Заканчивается: {lowCount}</p>
                 <Input
                   type="search"
                   aria-label="Поиск по названию"
