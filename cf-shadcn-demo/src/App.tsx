@@ -43,10 +43,11 @@ function App() {
   // Сколько товаров с остатком меньше минимума (по всему складу, без учёта фильтров).
   const lowCount = (products ?? []).filter((product) => product.stock < product.minStock).length
 
-  // Сколько всего товаров на складе (пока список не загрузился — 0).
-  const total = (products ?? []).length
+  // Сколько всего единиц на складе: сумма остатков (пока список не загрузился — 0).
+  const total = (products ?? []).reduce((sum, product) => sum + product.stock, 0)
 
   // Эффект: после отрисовки пишем число в заголовок вкладки браузера.
+  // Остаток меняется кнопками − и +, поэтому total меняется и эффект срабатывает снова.
   useEffect(() => {
     document.title = `Всего товаров: ${total}`
   }, [total])
