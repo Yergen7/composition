@@ -69,7 +69,7 @@ function App() {
       <PageContent>
         <PageHeader
           title={views[view].title}
-          description="Демо: изменения остатков не сохраняются и сбрасываются при перезагрузке"
+          description="Демо: изменения остатков сохраняются только в этом браузере (localStorage)"
         />
         <DataState data={products} error={error} onRetry={retry}>
           {(items) =>
