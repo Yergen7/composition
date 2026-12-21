@@ -1,5 +1,5 @@
 import { LayoutDashboard, Package } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Panel } from '@/components/common/panel'
@@ -42,6 +42,14 @@ function App() {
 
   // Сколько товаров с остатком меньше минимума (по всему складу, без учёта фильтров).
   const lowCount = (products ?? []).filter((product) => product.stock < product.minStock).length
+
+  // Сколько всего товаров на складе (пока список не загрузился — 0).
+  const total = (products ?? []).length
+
+  // Эффект: после отрисовки пишем число в заголовок вкладки браузера.
+  useEffect(() => {
+    document.title = `Всего товаров: ${total}`
+  }, [total])
 
   return (
     <DashboardLayout>
