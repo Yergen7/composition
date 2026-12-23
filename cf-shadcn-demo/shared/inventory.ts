@@ -12,11 +12,16 @@ export type Product = {
   /** Price per unit, KZT */
   price: number
   location: string
+  /** Set for products added through the form; empty or missing when unknown */
+  color?: string
 }
+
+/** Colors offered by the "new product" form */
+export const COLORS = ['Чёрный', 'Белый', 'Серый', 'Красный', 'Оранжевый', 'Жёлтый', 'Зелёный', 'Синий', 'Розовый']
 
 export type InventoryResponse = {
   products: Product[]
 }
 
 /** What the "new product" form sends to POST /api/products */
-export type NewProduct = Pick<Product, 'name' | 'category' | 'stock' | 'minStock' | 'price'>
+export type NewProduct = Pick<Product, 'name' | 'category' | 'stock' | 'minStock' | 'price' | 'color'>

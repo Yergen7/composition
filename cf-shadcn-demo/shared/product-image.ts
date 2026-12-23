@@ -1,7 +1,7 @@
 // Рисует картинку товара (SVG): значок по виду товара, бренд сверху и главная характеристика снизу.
 // Это иллюстрации, а не фотографии. Используется Worker'ом и скриптом scripts/upload-images.ts.
 
-type Item = { name: string; category: string }
+type Item = { name: string; category: string; color?: string }
 
 // Значки нарисованы в поле 100×100. body — цвет корпуса, заданный в colors().
 const icons = {
@@ -160,16 +160,34 @@ const colorWords: [RegExp, string][] = [
   [/сер(ый|ая)|gray/i, '#7b808a'],
 ]
 
+// Цвета из списка в форме «Новый товар».
+const formColors: Record<string, string> = {
+  'Чёрный': '#22252b',
+  'Белый': '#e8e8ec',
+  'Серый': '#7b808a',
+  'Красный': '#c0392b',
+  'Оранжевый': '#e67e22',
+  'Жёлтый': '#e5b80b',
+  'Зелёный': '#2e8b57',
+  'Синий': '#2f6fd0',
+  'Розовый': '#d9639a',
+}
+
+// Вид товара по названию, если его удаётся распознать.
+export const productKind = (name: string) => rules.find(([pattern]) => pattern.test(name))?.[1]
+
+export const categoryKind = (category: string) => categories[category]?.[1]
+
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 // Ключ картинки в KV.
 export const imageKey = (id: string) => `product:${id}`
 
-export function productImage({ name, category }: Item): string {
+export function productImage({ name, category, color = '' }: Item): string {
   const [hue, fallback] = categories[category] ?? [210, 'box']
-  const icon = rules.find(([pattern]) => pattern.test(name))?.[1] ?? fallback
-  const body = colorWords.find(([pattern]) => pattern.test(name))?.[1] ?? `hsl(${hue} 30% 28%)`
+  const icon = productKind(name) ?? fallback
+  const body = formColors[color] ?? colorWords.find(([pattern]) => pattern.test(name))?.[1] ?? `hsl(${hue} 30% 28%)`
   const brand = brands.find((b) => new RegExp(`(^|[^a-z])${b}($|[^a-z])`, 'i').test(name)) ?? ''
   // У кронштейнов, шкафов и т. п. числа из названия — не главное; у корпусов важна только мощность блока.
   const spec = ['monitorArm', 'pad', 'cabinet', 'shelf'].includes(icon)

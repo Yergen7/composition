@@ -8,7 +8,7 @@ import type { StockRoom } from './stock-room.ts'
 export { StockRoom } from './stock-room.ts'
 
 // Привязки из cloudflare.config.ts.
-type Env = { DB: D1Database; IMAGES: KVNamespace }
+type Env = { DB: D1Database; IMAGES: KVNamespace; AI: Ai }
 // Классы, которые Worker сам экспортирует, доступны через ctx.exports.
 type Context = ExecutionContext & { exports: { StockRoom: DurableObjectNamespace<StockRoom> } }
 

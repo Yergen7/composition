@@ -1,0 +1,93 @@
+// Картинка товара, нарисованная нейросетью Workers AI (привязка AI).
+import { categoryKind, productKind } from '../shared/product-image.ts'
+
+// Модель понимает запросы на английском. Одна картинка стоит около 58 нейронов из 10 000 бесплатных в день.
+const IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
+
+type Item = { name: string; category: string; color?: string }
+
+// Как назвать по-английски виды товаров, которые мы распознаём по названию.
+const kinds: Record<string, string> = {
+  laptopScreen: 'replacement laptop LCD screen panel',
+  motherboard: 'computer motherboard',
+  cpu: 'computer processor chip',
+  fan: 'PC case cooling fan',
+  cpuCooler: 'CPU air cooler with heatsink and fan',
+  paste: 'syringe of thermal paste',
+  pad: 'thermal pad sheet',
+  ram: 'RAM memory module',
+  ssd: '2.5 inch SATA SSD drive',
+  m2: 'M.2 NVMe SSD stick',
+  externalDisk: 'external portable hard drive',
+  diskAdapter: 'hard drive enclosure',
+  bracket: 'metal drive mounting bracket',
+  gpu: 'graphics card',
+  flash: 'USB flash drive',
+  memoryCard: 'memory card',
+  cardReader: 'USB memory card reader',
+  pcCase: 'desktop PC tower case',
+  psu: 'ATX computer power supply unit',
+  charger: 'power adapter charger',
+  keyboard: 'computer keyboard',
+  keyboardMouse: 'computer keyboard and mouse set',
+  mouse: 'computer mouse with cable',
+  wirelessMouse: 'wireless computer mouse',
+  monitor: 'computer monitor',
+  monitorArm: 'monitor mounting arm',
+  usbLan: 'USB to Ethernet adapter',
+  networkCard: 'PCIe network card',
+  switchBox: 'desktop network switch',
+  router: 'wireless router with antennas',
+  wifiUsb: 'USB Wi-Fi adapter',
+  connector: 'RJ45 network connector',
+  patchCord: 'Ethernet patch cable',
+  cableBox: 'box of network cable',
+  socket: 'wall network socket',
+  organizer: 'rack cable management panel',
+  patchPanel: 'network patch panel',
+  grounding: 'grounding wire kit',
+  key: 'metal tool for assembling server cabinets',
+  cabinet: 'wall mounted server cabinet',
+  shelf: 'server rack shelf',
+}
+
+const colors: Record<string, string> = {
+  'Чёрный': 'black',
+  'Белый': 'white',
+  'Серый': 'gray',
+  'Красный': 'red',
+  'Оранжевый': 'orange',
+  'Жёлтый': 'yellow',
+  'Зелёный': 'green',
+  'Синий': 'blue',
+  'Розовый': 'pink',
+}
+
+// Что рисовать. Если название не распознано, переводим его на английский.
+async function subject(ai: Ai, { name, category }: Item) {
+  const known = productKind(name)
+  if (known) return kinds[known]
+
+  const { translated_text } = (await ai.run('@cf/meta/m2m100-1.2b', {
+    text: name.slice(0, 200),
+    source_lang: 'ru',
+    target_lang: 'en',
+  })) as { translated_text?: string }
+  const hint = categoryKind(category)
+  return `${translated_text ?? name}${hint ? ` (${kinds[hint]})` : ''}`
+}
+
+export async function generatePhoto(ai: Ai, item: Item) {
+  const color = colors[item.color ?? '']
+  const what = await subject(ai, item)
+  const prompt = [
+    `Close-up product photo for an online computer store: one big ${color ? `${color} ` : ''}${what}.`,
+    color ? `The object itself is ${color}.` : '',
+    'The whole object is visible, nothing cut off, centered and taking up most of the frame, plain light gray background, soft studio lighting, realistic.',
+    'No text, no logos, no watermark, no people.',
+  ].join(' ')
+
+  const { image } = (await ai.run(IMAGE_MODEL, { prompt, steps: 4 })) as { image?: string }
+  if (!image) throw new Error('модель не вернула картинку')
+  return Uint8Array.from(atob(image), (c) => c.charCodeAt(0))
+}

@@ -1,9 +1,9 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { NewProduct } from '../../../shared/inventory.ts'
+import { COLORS, type NewProduct } from '../../../shared/inventory.ts'
 
-const EMPTY = { name: '', category: '', stock: '1', minStock: '3', price: '' }
+const EMPTY = { name: '', category: '', stock: '1', minStock: '3', price: '', color: '' }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -44,6 +44,7 @@ export function NewProductForm({
         stock: Number(form.stock),
         minStock: Number(form.minStock),
         price: Number(form.price),
+        color: form.color,
       })
       setMessage(`Добавлено: «${form.name.trim()}», категория «${form.category.trim()}»`)
       setForm(EMPTY)
@@ -56,12 +57,24 @@ export function NewProductForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Название">
           <Input {...field('name')} maxLength={300} />
         </Field>
         <Field label="Категория">
           <Input {...field('category')} maxLength={100} list="new-product-categories" />
+        </Field>
+        <Field label="Цвет">
+          <select
+            value={form.color}
+            onChange={(event) => setForm({ ...form, color: event.target.value })}
+            className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <option value="">Не указан</option>
+            {COLORS.map((color) => (
+              <option key={color}>{color}</option>
+            ))}
+          </select>
         </Field>
       </div>
       <datalist id="new-product-categories">

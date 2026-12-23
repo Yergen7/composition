@@ -24,11 +24,14 @@ export function ProductRow({
         width={64}
         height={64}
         loading="lazy"
-        className="size-16 shrink-0 rounded-md"
+        className="size-16 shrink-0 rounded-md bg-muted object-cover"
       />
       <div className="min-w-0 flex-1 basis-40">
         <p className="font-medium">{product.name}</p>
-        <p className="text-muted-foreground">{product.category}</p>
+        <p className="text-muted-foreground">
+          {product.category}
+          {product.color && ` · ${product.color}`}
+        </p>
       </div>
       <div className="flex items-center gap-2">
         {product.stock < product.minStock && <Badge variant="destructive">мало</Badge>}
