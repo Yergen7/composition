@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InventoryResponse, NewProduct, Product } from '../../shared/inventory.ts'
-
-type Stock = Record<string, number>
-
-// Ответ /api/stock: остатки из общей базы. Без stock-параметров — просто читаем.
-async function requestStock(change?: { id: string; delta: number }): Promise<Stock> {
-  const res = await fetch('/api/stock', change && { method: 'POST', body: JSON.stringify(change) })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as Stock
-}
+import { requestStock, useStock, type Clicks, type Stock } from './use-stock.ts'
 
 export function useInventory() {
   const [products, setProducts] = useState<Product[] | null>(null)
@@ -16,9 +8,9 @@ export function useInventory() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  // Очередь изменений и счётчик ещё не отвеченных запросов.
+  // Очередь изменений и счётчик несохранённых нажатий.
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const pending = useRef(0)
+  const clicks = useRef<Clicks>({ pending: 0 })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -35,6 +27,14 @@ export function useInventory() {
     return () => controller.abort()
   }, [attempt])
 
+  // Ставим на экран остатки из базы.
+  const applyStock = useCallback((stock: Stock) => {
+    setProducts((current) => current?.map((p) => ({ ...p, stock: stock[p.id] ?? p.stock })) ?? null)
+  }, [])
+
+  // Изменения, сделанные на других устройствах, приходят по WebSocket.
+  useStock(clicks, applyStock)
+
   const retry = useCallback(() => {
     setError(null)
     setAttempt((n) => n + 1)
@@ -49,7 +49,7 @@ export function useInventory() {
         ) ?? null,
     )
     setSaveError(null)
-    pending.current += 1
+    clicks.current.pending += 1
 
     // Запросы идут по очереди, чтобы ответы не обгоняли друг друга.
     queue.current = queue.current.then(async () => {
@@ -61,14 +61,11 @@ export function useInventory() {
         // Возвращаем на экран то, что на самом деле лежит в базе.
         stock = await requestStock().catch(() => null)
       }
-      pending.current -= 1
+      clicks.current.pending -= 1
       // Ответ базы применяем, только когда все нажатия отправлены.
-      if (pending.current === 0 && stock) {
-        const saved = stock
-        setProducts((current) => current?.map((p) => ({ ...p, stock: saved[p.id] ?? p.stock })) ?? null)
-      }
+      if (clicks.current.pending === 0 && stock) applyStock(stock)
     })
-  }, [])
+  }, [applyStock])
 
   // Добавляет товар в общую базу; при ошибке бросает исключение с текстом от сервера.
   const addProduct = useCallback(async (input: NewProduct) => {

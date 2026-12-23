@@ -1,5 +1,4 @@
 // Товары, добавленные через форму «Новый товар» (таблицы products и stock в D1).
-import type { D1Database } from '@cloudflare/workers-types'
 import type { NewProduct, Product } from '../shared/inventory.ts'
 
 // Все добавленные товары с текущими остатками, самые новые первыми.

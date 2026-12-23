@@ -1,5 +1,4 @@
 // Общие остатки в базе D1 (таблица stock).
-import type { D1Database } from '@cloudflare/workers-types'
 
 // Все остатки в виде { "id товара": число }.
 export async function readStock(db: D1Database) {

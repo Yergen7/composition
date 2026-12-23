@@ -1,15 +1,26 @@
-import type { D1Database } from '@cloudflare/workers-types'
 import type { InventoryResponse } from '../shared/inventory.ts'
 import { addProduct, readNewProducts } from './new-products.ts'
 import { products } from './products.ts'
 import { changeStock, getStock, readStock } from './stock.ts'
+import type { StockRoom } from './stock-room.ts'
+
+export { StockRoom } from './stock-room.ts'
 
 // Привязки из cloudflare.config.ts.
 type Env = { DB: D1Database }
+// Классы, которые Worker сам экспортирует, доступны через ctx.exports.
+type Context = ExecutionContext & { exports: { StockRoom: DurableObjectNamespace<StockRoom> } }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
     const url = new URL(request.url)
+    const room = () => ctx.exports.StockRoom.getByName('main')
+
+    // WebSocket: страница подписывается на изменения остатков.
+    if (url.pathname === '/api/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') return new Response('Нужен WebSocket', { status: 426 })
+      return room().fetch(request)
+    }
 
     // Все товары с текущими остатками из базы: сначала добавленные через форму, потом из прайса.
     if (url.pathname === '/api/inventory' && request.method === 'GET') {
@@ -27,7 +38,10 @@ export default {
     }
 
     if (url.pathname === '/api/stock' && request.method === 'POST') {
-      return changeStock(request, env.DB)
+      const response = await changeStock(request, env.DB)
+      // Ответ отдаём сразу, а рассылка остальным идёт следом.
+      if (response.ok) ctx.waitUntil(room().publish())
+      return response
     }
 
     return new Response(null, { status: 404 })
