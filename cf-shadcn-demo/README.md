@@ -12,6 +12,9 @@
 Хук `useStock` получает свежие остатки по WebSocket (Durable Object `StockRoom`), поэтому
 чужие нажатия появляются сами; товары, добавленные на другом устройстве, видны после обновления страницы.
 
+Картинки товаров — нарисованные иллюстрации (не фотографии): значок по виду товара, бренд и главная характеристика.
+Они хранятся в Cloudflare KV. Для товара из формы картинка рисуется при первом показе и тоже сохраняется в KV.
+
 Выбранная категория сохраняется в `localStorage` этого браузера (ключ `warehouse-category`). Испорченная запись не ломает
 страницу: берётся категория «Все».
 
@@ -85,6 +88,9 @@ worker/stock.ts          чтение и изменение общих оста�
 worker/stock-room.ts     Durable Object: держит WebSocket-соединения и рассылает остатки
 worker/new-products.ts   добавление товаров в D1
 worker/products.ts       товары из прайса
+worker/images.ts         отдаёт картинки из KV
+shared/product-image.ts  рисует SVG-картинку товара
+scripts/upload-images.ts загружает картинки всех товаров в KV
 migrations/              SQL-миграции базы D1
 cloudflare.config.ts     конфиг Worker'а для @cloudflare/vite-plugin (v2)
 src/
@@ -119,6 +125,7 @@ npm run deploy   # собрать и задеплоить на Cloudflare
 База `cf-shadcn-demo-db` подключена к Worker'у под именем `DB`. Таблицы: `stock (product_id, qty)` и `products` (товары из формы).
 
 - `GET /api/inventory` — все товары с текущими остатками;
+- `GET /api/images/:id` — картинка товара из KV (привязка `IMAGES`);
 - `GET /api/stock` — остатки в виде `{ "id товара": число }`;
 - `GET /api/ws` — WebSocket: после каждого изменения присылает остатки в том же виде;
 - `POST /api/stock` с телом `{ "id": "6", "delta": 5 }` (`delta` — любое целое число) меняет остаток прямо в SQL, не ниже нуля,
@@ -131,4 +138,10 @@ npm run deploy   # собрать и задеплоить на Cloudflare
 
 ```sh
 npx cf d1 migrations apply 4fea45bc-45f8-45c8-99b8-93a3f7b02d5a --local
+```
+
+Загрузить картинки товаров в локальное KV (без `--local` — в KV в Cloudflare):
+
+```sh
+node scripts/upload-images.ts --local
 ```

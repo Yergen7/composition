@@ -1,4 +1,5 @@
 import type { InventoryResponse } from '../shared/inventory.ts'
+import { getImage } from './images.ts'
 import { addProduct, readNewProducts } from './new-products.ts'
 import { products } from './products.ts'
 import { changeStock, getStock, readStock } from './stock.ts'
@@ -7,7 +8,7 @@ import type { StockRoom } from './stock-room.ts'
 export { StockRoom } from './stock-room.ts'
 
 // Привязки из cloudflare.config.ts.
-type Env = { DB: D1Database }
+type Env = { DB: D1Database; IMAGES: KVNamespace }
 // Классы, которые Worker сам экспортирует, доступны через ctx.exports.
 type Context = ExecutionContext & { exports: { StockRoom: DurableObjectNamespace<StockRoom> } }
 
@@ -20,6 +21,10 @@ export default {
     if (url.pathname === '/api/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Нужен WebSocket', { status: 426 })
       return room().fetch(request)
+    }
+
+    if (url.pathname.startsWith('/api/images/') && request.method === 'GET') {
+      return getImage(url.pathname.slice('/api/images/'.length), env, ctx)
     }
 
     // Все товары с текущими остатками из базы: сначала добавленные через форму, потом из прайса.
