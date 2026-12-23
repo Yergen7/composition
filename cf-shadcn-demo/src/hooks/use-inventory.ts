@@ -1,25 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { InventoryResponse, Product } from '../../shared/inventory.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { InventoryResponse, NewProduct, Product } from '../../shared/inventory.ts'
 
-const STORAGE_KEY = 'warehouse-stock'
+type Stock = Record<string, number>
 
-// Читаем из localStorage сохранённые остатки: { id товара: остаток }.
-// Если там пусто или записано что-то непонятное — возвращаем пустой объект.
-function readSavedStock(): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
-    // Нужен именно объект: null, число, строку и список не принимаем.
-    const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-    return isObject ? (parsed as Record<string, number>) : {}
-  } catch {
-    return {}
-  }
+// Ответ /api/stock: остатки из общей базы. Без stock-параметров — просто читаем.
+async function requestStock(change?: { id: string; delta: number }): Promise<Stock> {
+  const res = await fetch('/api/stock', change && { method: 'POST', body: JSON.stringify(change) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return (await res.json()) as Stock
 }
 
 export function useInventory() {
   const [products, setProducts] = useState<Product[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+
+  // Очередь изменений и счётчик ещё не отвеченных запросов.
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const pending = useRef(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -27,15 +26,7 @@ export function useInventory() {
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = (await res.json()) as InventoryResponse
-        // Остаток берём из localStorage; если для товара там пусто — стартовый остаток (startStock) с сервера.
-        const saved = readSavedStock()
-        setProducts(
-          data.products.map((p) => {
-            const startStock = p.stock
-            const savedStock = saved[p.id]
-            return { ...p, stock: Number.isInteger(savedStock) && savedStock >= 0 ? savedStock : startStock }
-          }),
-        )
+        setProducts(data.products)
       })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return
@@ -44,32 +35,51 @@ export function useInventory() {
     return () => controller.abort()
   }, [attempt])
 
-  // Каждый раз, когда остатки изменились (и сразу после загрузки), пишем их в localStorage.
-  useEffect(() => {
-    if (products === null) return // ещё не загрузились — сохранять нечего
-    console.log('сохраняю остатки')
-    const stock = Object.fromEntries(products.map((p) => [p.id, p.stock]))
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stock))
-    } catch {
-      // localStorage недоступен или переполнен — остатки просто не сохранятся
-    }
-  }, [products])
-
   const retry = useCallback(() => {
     setError(null)
     setAttempt((n) => n + 1)
   }, [])
 
-  // Client-side only: changes are lost on reload.
   const adjustStock = useCallback((id: string, delta: number) => {
+    // Новое число показываем сразу, не дожидаясь сервера.
     setProducts(
       (current) =>
         current?.map((p) =>
           p.id === id ? { ...p, stock: Math.max(0, p.stock + delta) } : p,
         ) ?? null,
     )
+    setSaveError(null)
+    pending.current += 1
+
+    // Запросы идут по очереди, чтобы ответы не обгоняли друг друга.
+    queue.current = queue.current.then(async () => {
+      let stock: Stock | null = null
+      try {
+        stock = await requestStock({ id, delta })
+      } catch {
+        setSaveError('Не удалось сохранить остаток. Проверьте связь и обновите страницу.')
+        // Возвращаем на экран то, что на самом деле лежит в базе.
+        stock = await requestStock().catch(() => null)
+      }
+      pending.current -= 1
+      // Ответ базы применяем, только когда все нажатия отправлены.
+      if (pending.current === 0 && stock) {
+        const saved = stock
+        setProducts((current) => current?.map((p) => ({ ...p, stock: saved[p.id] ?? p.stock })) ?? null)
+      }
+    })
   }, [])
 
-  return { products, error, retry, adjustStock }
+  // Добавляет товар в общую базу; при ошибке бросает исключение с текстом от сервера.
+  const addProduct = useCallback(async (input: NewProduct) => {
+    const res = await fetch('/api/products', { method: 'POST', body: JSON.stringify(input) })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null
+      throw new Error(body?.error ?? `HTTP ${res.status}`)
+    }
+    const product = (await res.json()) as Product
+    setProducts((current) => current && [product, ...current])
+  }, [])
+
+  return { products, error, saveError, retry, adjustStock, addProduct }
 }

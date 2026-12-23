@@ -17,3 +17,6 @@ export type Product = {
 export type InventoryResponse = {
   products: Product[]
 }
+
+/** What the "new product" form sends to POST /api/products */
+export type NewProduct = Pick<Product, 'name' | 'category' | 'stock' | 'minStock' | 'price'>

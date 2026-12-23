@@ -11,6 +11,7 @@ import {
   SidebarItem,
 } from '@/components/layout/dashboard-layout'
 import { ProductRow } from '@/components/ProductRow'
+import { NewProductForm } from '@/components/products/new-product-form'
 import { FilterButton, FilterGroup } from '@/components/products/toolbar'
 import { Input } from '@/components/ui/input'
 import { useInventory } from '@/hooks/use-inventory'
@@ -36,7 +37,7 @@ function readSavedCategory(): string {
 
 function App() {
   const [view, setView] = useState<ViewId>('overview')
-  const { products, error, retry, adjustStock } = useInventory()
+  const { products, error, saveError, retry, adjustStock, addProduct } = useInventory()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState(readSavedCategory)
 
@@ -91,46 +92,56 @@ function App() {
       <PageContent>
         <PageHeader
           title={views[view].title}
-          description="Демо: изменения остатков сохраняются только в этом браузере (localStorage)"
+          description="Остатки и новые товары хранятся в общей базе Cloudflare D1"
         />
+        {saveError && (
+          <p role="alert" className="text-sm text-destructive">
+            {saveError}
+          </p>
+        )}
         <DataState data={products} error={error} onRetry={retry}>
           {(items) =>
             view === 'overview' ? (
               <OverviewView products={items} onAdjust={adjustStock} />
             ) : (
-              <Panel title="Товары" description={`Показано: ${found.length} из ${items.length}`}>
-                <p className="mb-3 font-medium">Заканчивается: {lowCount}</p>
-                <Input
-                  type="search"
-                  aria-label="Поиск по названию"
-                  placeholder="Введите название техники"
-                  className="mb-3 max-w-sm"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-                <div className="mb-3">
-                  <FilterGroup label="Категория">
-                    {categories.map((name) => (
-                      <FilterButton
-                        key={name}
-                        active={name === selected}
-                        onSelect={() => setCategory(name)}
-                      >
-                        {name}
-                      </FilterButton>
-                    ))}
-                  </FilterGroup>
-                </div>
-                {found.length === 0 ? (
-                  <EmptyState>Ничего не найдено</EmptyState>
-                ) : (
-                  <ul className="flex flex-col divide-y">
-                    {found.map((product) => (
-                      <ProductRow key={product.id} product={product} onAdjust={adjustStock} />
-                    ))}
-                  </ul>
-                )}
-              </Panel>
+              <>
+                <Panel title="Новый товар" description="Добавляется в общую базу">
+                  <NewProductForm categories={categories.slice(1)} onAdd={addProduct} />
+                </Panel>
+                <Panel title="Товары" description={`Показано: ${found.length} из ${items.length}`}>
+                  <p className="mb-3 font-medium">Заканчивается: {lowCount}</p>
+                  <Input
+                    type="search"
+                    aria-label="Поиск по названию"
+                    placeholder="Введите название техники"
+                    className="mb-3 max-w-sm"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                  <div className="mb-3">
+                    <FilterGroup label="Категория">
+                      {categories.map((name) => (
+                        <FilterButton
+                          key={name}
+                          active={name === selected}
+                          onSelect={() => setCategory(name)}
+                        >
+                          {name}
+                        </FilterButton>
+                      ))}
+                    </FilterGroup>
+                  </div>
+                  {found.length === 0 ? (
+                    <EmptyState>Ничего не найдено</EmptyState>
+                  ) : (
+                    <ul className="flex flex-col divide-y">
+                      {found.map((product) => (
+                        <ProductRow key={product.id} product={product} onAdjust={adjustStock} />
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+              </>
             )
           }
         </DataState>

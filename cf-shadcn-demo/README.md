@@ -7,13 +7,12 @@
   (`useInventory()` в `App`), поэтому «Обзор» сразу видит изменения.
 
 152 товара взяты из прайса комплектующих (40% наименований из каждой категории), названия и цены оттуда же;
-количество (1–5), минимальный остаток и ячейки придуманы. Товары приходят из Worker'а (`GET /api/inventory`). Изменения остатков
-хранятся в состоянии React и дополнительно сохраняются в `localStorage` этого браузера (ключ `warehouse-stock`), поэтому
-переживают перезагрузку страницы. При старте остаток берётся из `localStorage`, а если там пусто — стартовый остаток с сервера.
-Сбросить: очистить данные сайта в браузере или выполнить в консоли `localStorage.removeItem('warehouse-stock')`.
+количество (1–5), минимальный остаток и ячейки придуманы. Товары приходят из Worker'а (`GET /api/inventory`). Остатки и товары,
+добавленные через форму «Новый товар», хранятся в общей базе Cloudflare D1, поэтому одинаковы на всех устройствах.
+Чужие изменения видны после обновления страницы.
 
-Выбранная категория тоже сохраняется (ключ `warehouse-category`). Испорченные записи не ломают страницу: вместо них берутся
-стартовые остатки и категория «Все».
+Выбранная категория сохраняется в `localStorage` этого браузера (ключ `warehouse-category`). Испорченная запись не ломает
+страницу: берётся категория «Все».
 
 ## Почему остаток сбрасывался и кто теперь его хранит
 
@@ -49,10 +48,13 @@ App                                   состояние: активный ра�
          │        └─ LowStockItem × N              {children}: статус и кнопка
          │           ├─ StockBadge
          │           └─ Button «+1»
-         └─ Panel «Товары»            раздел «Товары»  {children}
+         ├─ Panel «Новый товар»       раздел «Товары»  {children}
+         │  └─ NewProductForm         поля формы в своём state
+         │     └─ Field × 5           {children}: поле ввода с подписью
+         └─ Panel «Товары»            {children}
             ├─ Input                  поиск по названию; состояние search в App
             ├─ FilterGroup            {children}; состояние category в App
-            │  └─ FilterButton × 16   {children}: название категории или «Все»
+            │  └─ FilterButton × N    {children}: название категории или «Все»
             └─ ProductRow × N         пропсы product и onAdjust; своего состояния нет | EmptyState
                └─ Badge «мало»        когда остаток меньше минимума
 ```
@@ -77,8 +79,11 @@ App                                   состояние: активный ра�
 
 ```text
 shared/inventory.ts      типы, общие для Worker и React
-worker/index.ts          Cloudflare Worker: GET /api/inventory
-worker/products.ts       демо-данные
+worker/index.ts          Cloudflare Worker: /api/inventory, /api/stock, /api/products
+worker/stock.ts          чтение и изменение общих остатков в D1
+worker/new-products.ts   добавление товаров в D1
+worker/products.ts       товары из прайса
+migrations/              SQL-миграции базы D1
 cloudflare.config.ts     конфиг Worker'а для @cloudflare/vite-plugin (v2)
 src/
   App.tsx
@@ -88,9 +93,9 @@ src/
     layout/              каркас страницы
     common/              Panel, DataState, EmptyState
     overview/            StatCard, BarList, LowStockList
-    products/            таблица, фильтры, статус, изменение остатка
+    products/            форма «Новый товар», фильтры, статус, изменение остатка
     ui/                  компоненты shadcn/ui
-  hooks/use-inventory.ts загрузка, изменение и сохранение остатков в localStorage
+  hooks/use-inventory.ts загрузка, изменение остатков и добавление товаров
   lib/stock.ts           статус остатка, форматирование, итоги по категориям
 ```
 
@@ -105,3 +110,21 @@ npm run deploy   # собрать и задеплоить на Cloudflare
 ```
 
 Перед первым деплоем войдите в Cloudflare: `npx cf auth login`.
+
+## Общая база D1
+
+База `cf-shadcn-demo-db` подключена к Worker'у под именем `DB`. Таблицы: `stock (product_id, qty)` и `products` (товары из формы).
+
+- `GET /api/inventory` — все товары с текущими остатками;
+- `GET /api/stock` — остатки в виде `{ "id товара": число }`;
+- `POST /api/stock` с телом `{ "id": "6", "delta": 5 }` (`delta` — любое целое число) меняет остаток прямо в SQL, не ниже нуля,
+  и возвращает все остатки;
+- `POST /api/products` с телом `{ "name", "category", "stock", "minStock", "price" }` добавляет товар.
+
+Ограничения доступа пока нет: менять данные может любой, кто знает адрес.
+
+Применить миграции к локальной базе (без `--local` — к базе в Cloudflare):
+
+```sh
+npx cf d1 migrations apply 4fea45bc-45f8-45c8-99b8-93a3f7b02d5a --local
+```
