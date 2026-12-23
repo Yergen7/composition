@@ -23,20 +23,42 @@ const views = {
 type ViewId = keyof typeof views
 
 const ALL = 'Все'
+const CATEGORY_KEY = 'warehouse-category'
+
+// Читаем сохранённую категорию. Если там пусто или localStorage недоступен — «Все».
+function readSavedCategory(): string {
+  try {
+    return localStorage.getItem(CATEGORY_KEY) ?? ALL
+  } catch {
+    return ALL
+  }
+}
 
 function App() {
   const [view, setView] = useState<ViewId>('overview')
   const { products, error, retry, adjustStock } = useInventory()
   const [search, setSearch] = useState('')
-  const [category, setCategory] = useState(ALL)
+  const [category, setCategory] = useState(readSavedCategory)
+
+  // Каждый раз, когда выбрали другую категорию, запоминаем её.
+  useEffect(() => {
+    try {
+      localStorage.setItem(CATEGORY_KEY, category)
+    } catch {
+      // localStorage недоступен — категория просто не запомнится
+    }
+  }, [category])
 
   // Все категории из товаров, без повторов.
   const categories = [ALL, ...new Set((products ?? []).map((product) => product.category))]
 
+  // Если в localStorage записано название, которого нет среди категорий, показываем «Все».
+  const selected = categories.includes(category) ? category : ALL
+
   // Товар остаётся, если подходят и категория, и текст поиска (регистр не важен).
   const found = (products ?? []).filter(
     (product) =>
-      (category === ALL || product.category === category) &&
+      (selected === ALL || product.category === selected) &&
       product.name.toLowerCase().includes(search.toLowerCase()),
   )
 
@@ -91,7 +113,7 @@ function App() {
                     {categories.map((name) => (
                       <FilterButton
                         key={name}
-                        active={name === category}
+                        active={name === selected}
                         onSelect={() => setCategory(name)}
                       >
                         {name}

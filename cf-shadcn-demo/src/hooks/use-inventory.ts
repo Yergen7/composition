@@ -8,7 +8,9 @@ const STORAGE_KEY = 'warehouse-stock'
 function readSavedStock(): Record<string, number> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, number>) : {}
+    // Нужен именно объект: null, число, строку и список не принимаем.
+    const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    return isObject ? (parsed as Record<string, number>) : {}
   } catch {
     return {}
   }
