@@ -19,7 +19,8 @@ export function ProductRow({
     <li className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
       {/* Картинка лежит в KV, Worker отдаёт её по id товара. */}
       <img
-        src={`/api/images/${product.id}`}
+        // v=2: браузеры хранят картинки сутки, новый адрес заставляет взять свежие.
+        src={`/api/images/${product.id}?v=2`}
         alt=""
         width={64}
         height={64}

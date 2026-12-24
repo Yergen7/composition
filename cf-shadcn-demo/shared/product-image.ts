@@ -81,7 +81,7 @@ const rules: [RegExp, keyof typeof icons][] = [
   [/крепление для ssd/i, 'bracket'],
   [/внешний жесткий/i, 'externalDisk'],
   [/внешний корпус|адаптер внешний|док-станция/i, 'diskAdapter'],
-  [/ssd m\.2/i, 'm2'],
+  [/ssd.*m\.2|m\.2.*ssd/i, 'm2'],
   [/накопитель ssd|накопитель sdd/i, 'ssd'],
   [/видеокарта/i, 'gpu'],
   [/карта памяти/i, 'memoryCard'],

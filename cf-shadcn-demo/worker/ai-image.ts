@@ -5,6 +5,8 @@ import { categoryKind, productKind } from '../shared/product-image.ts'
 const IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
 type Item = { name: string; category: string; color?: string }
+// То, что нужно от Workers AI. Этому подходит и env.AI, и обёртка из scripts/generate-ai-images.ts.
+export type AiRunner = { run(model: string, input: Record<string, unknown>): Promise<unknown> }
 
 // Как назвать по-английски виды товаров, которые мы распознаём по названию.
 const kinds: Record<string, string> = {
@@ -23,7 +25,7 @@ const kinds: Record<string, string> = {
   bracket: 'metal drive mounting bracket',
   gpu: 'graphics card',
   flash: 'USB flash drive',
-  memoryCard: 'memory card',
+  memoryCard: 'tiny microSD memory card, a small flat rectangular piece of black plastic',
   cardReader: 'USB memory card reader',
   pcCase: 'desktop PC tower case',
   psu: 'ATX computer power supply unit',
@@ -41,13 +43,13 @@ const kinds: Record<string, string> = {
   wifiUsb: 'USB Wi-Fi adapter',
   connector: 'RJ45 network connector',
   patchCord: 'Ethernet patch cable',
-  cableBox: 'box of network cable',
+  cableBox: 'large cardboard pull box with a coil of gray network cable coming out of it',
   socket: 'wall network socket',
-  organizer: 'rack cable management panel',
+  organizer: '19 inch 1U rack panel with a row of metal D-rings for holding cables',
   patchPanel: 'network patch panel',
   grounding: 'grounding wire kit',
-  key: 'metal tool for assembling server cabinets',
-  cabinet: 'wall mounted server cabinet',
+  key: 'small steel wrench spanner tool',
+  cabinet: '19 inch wall mounted network server rack cabinet, a metal box with a glass front door',
   shelf: 'server rack shelf',
 }
 
@@ -63,10 +65,27 @@ const colors: Record<string, string> = {
   'Розовый': 'pink',
 }
 
+// У товаров из прайса отдельного поля с цветом нет, но иногда он есть в названии.
+const nameColors: [RegExp, string][] = [
+  [/красн/i, 'red'],
+  [/оранж|orange/i, 'orange'],
+  [/син(ий|яя)|blue/i, 'blue'],
+  [/бел(ый|ая)|white/i, 'white'],
+  [/сер(ый|ая)|gray/i, 'gray'],
+  [/черн|чёрн|black/i, 'black'],
+]
+
+// Подробности, которые меняют внешний вид.
+function details(name: string) {
+  if (/sodimm/i.test(name)) return ', small SO-DIMM for laptops'
+  const ports = name.match(/(\d+)[- ]порт/i)
+  return ports && Number(ports[1]) > 1 ? ` with ${ports[1]} ports` : ''
+}
+
 // Что рисовать. Если название не распознано, переводим его на английский.
-async function subject(ai: Ai, { name, category }: Item) {
+async function subject(ai: AiRunner, { name, category }: Item) {
   const known = productKind(name)
-  if (known) return kinds[known]
+  if (known) return `${kinds[known]}${details(name)}`
 
   const { translated_text } = (await ai.run('@cf/meta/m2m100-1.2b', {
     text: name.slice(0, 200),
@@ -77,8 +96,8 @@ async function subject(ai: Ai, { name, category }: Item) {
   return `${translated_text ?? name}${hint ? ` (${kinds[hint]})` : ''}`
 }
 
-export async function generatePhoto(ai: Ai, item: Item) {
-  const color = colors[item.color ?? '']
+export async function generatePhoto(ai: AiRunner, item: Item) {
+  const color = colors[item.color ?? ''] ?? nameColors.find(([pattern]) => pattern.test(item.name))?.[1]
   const what = await subject(ai, item)
   const prompt = [
     `Close-up product photo for an online computer store: one big ${color ? `${color} ` : ''}${what}.`,
