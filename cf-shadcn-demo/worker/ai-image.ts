@@ -4,7 +4,7 @@ import { categoryKind, productKind } from '../shared/product-image.ts'
 // Модель понимает запросы на английском. Одна картинка стоит около 58 нейронов из 10 000 бесплатных в день.
 const IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
-type Item = { name: string; category: string; color?: string }
+type Item = { name: string; description?: string; category: string; color?: string }
 // То, что нужно от Workers AI. Этому подходит и env.AI, и обёртка из scripts/generate-ai-images.ts.
 export type AiRunner = { run(model: string, input: Record<string, unknown>): Promise<unknown> }
 
@@ -87,26 +87,60 @@ async function subject(ai: AiRunner, { name, category }: Item) {
   const known = productKind(name)
   if (known) return `${kinds[known]}${details(name)}`
 
+  const translated = await translate(ai, name.slice(0, 200))
+  const hint = categoryKind(category)
+  return `${translated}${hint ? ` (${kinds[hint]})` : ''}`
+}
+
+async function translate(ai: AiRunner, text: string) {
   const { translated_text } = (await ai.run('@cf/meta/m2m100-1.2b', {
-    text: name.slice(0, 200),
+    text,
     source_lang: 'ru',
     target_lang: 'en',
   })) as { translated_text?: string }
-  const hint = categoryKind(category)
-  return `${translated_text ?? name}${hint ? ` (${kinds[hint]})` : ''}`
+  return translated_text ?? text
 }
 
 export async function generatePhoto(ai: AiRunner, item: Item) {
   const color = colors[item.color ?? ''] ?? nameColors.find(([pattern]) => pattern.test(item.name))?.[1]
   const what = await subject(ai, item)
+  const description = item.description?.trim()
+  const extra = description ? await translate(ai, description.slice(0, 400)) : ''
   const prompt = [
     `Close-up product photo for an online computer store: one big ${color ? `${color} ` : ''}${what}.`,
     color ? `The object itself is ${color}.` : '',
+    extra ? `Details: ${extra}` : '',
     'The whole object is visible, nothing cut off, centered and taking up most of the frame, plain light gray background, soft studio lighting, realistic.',
     'No text, no logos, no watermark, no people.',
   ].join(' ')
 
   const { image } = (await ai.run(IMAGE_MODEL, { prompt, steps: 4 })) as { image?: string }
+  if (!image) throw new Error('модель не вернула картинку')
+  return Uint8Array.from(atob(image), (c) => c.charCodeAt(0))
+}
+
+// Редактирует присланное фото: меняет фон и свет, сам товар оставляет. Модель принимает фото меньше 512×512.
+const EDIT_MODEL = '@cf/black-forest-labs/flux-2-klein-4b'
+
+export async function improvePhoto(ai: AiRunner, photo: Blob) {
+  const form = new FormData()
+  form.append(
+    'prompt',
+    'Cut out the main product from image 0 and show it alone as a studio catalog photo. ' +
+      'Remove every other object: furniture, desk, table, cups, paper, loose cables, hands, clutter and shadows of them. ' +
+      'The background is completely empty, seamless, plain light gray. Soft even studio lighting. ' +
+      'The product itself stays exactly the same: same shape, proportions, colors, buttons, ports, labels and viewing angle. ' +
+      'A cable that is attached to the product is part of it: keep it.',
+  )
+  form.append('input_image_0', photo, 'photo.jpg')
+  form.append('width', '512')
+  form.append('height', '512')
+
+  // Так FormData превращается в поток и заголовок с границей частей.
+  const encoded = new Response(form)
+  const { image } = (await ai.run(EDIT_MODEL, {
+    multipart: { body: encoded.body, contentType: encoded.headers.get('content-type') },
+  })) as { image?: string }
   if (!image) throw new Error('модель не вернула картинку')
   return Uint8Array.from(atob(image), (c) => c.charCodeAt(0))
 }

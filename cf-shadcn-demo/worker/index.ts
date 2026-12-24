@@ -1,8 +1,8 @@
 import type { InventoryResponse } from '../shared/inventory.ts'
-import { getImage } from './images.ts'
-import { addProduct, readNewProducts } from './new-products.ts'
-import { products } from './products.ts'
-import { changeStock, getStock, readStock } from './stock.ts'
+import type { AiRunner } from './ai-image.ts'
+import { getImage, previewImage } from './images.ts'
+import { createProduct, deleteProduct, readProducts, updateProduct } from './products-api.ts'
+import { changeStock, getStock } from './stock.ts'
 import type { StockRoom } from './stock-room.ts'
 
 export { StockRoom } from './stock-room.ts'
@@ -15,39 +15,40 @@ type Context = ExecutionContext & { exports: { StockRoom: DurableObjectNamespace
 export default {
   async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
     const url = new URL(request.url)
+    const { method } = request
+    const path = url.pathname
     const room = () => ctx.exports.StockRoom.getByName('main')
 
-    // WebSocket: страница подписывается на изменения остатков.
-    if (url.pathname === '/api/ws') {
+    // После удачного изменения сообщаем всем открытым страницам. Ответ отдаём, не дожидаясь рассылки.
+    const announce = (response: Response, what: 'stock' | 'products') => {
+      if (response.ok) ctx.waitUntil(room().publish(what))
+      return response
+    }
+
+    // WebSocket: страница подписывается на изменения.
+    if (path === '/api/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Нужен WebSocket', { status: 426 })
       return room().fetch(request)
     }
 
-    if (url.pathname.startsWith('/api/images/') && request.method === 'GET') {
-      return getImage(url.pathname.slice('/api/images/'.length), env, ctx)
+    if (path === '/api/images/preview' && method === 'POST') return previewImage(request, env.AI as unknown as AiRunner)
+    if (path.startsWith('/api/images/') && method === 'GET') {
+      return getImage(path.slice('/api/images/'.length), url.searchParams.get('image') ?? '', env)
     }
 
-    // Все товары с текущими остатками из базы: сначала добавленные через форму, потом из прайса.
-    if (url.pathname === '/api/inventory' && request.method === 'GET') {
-      const [added, stock] = await Promise.all([readNewProducts(env.DB), readStock(env.DB)])
-      const catalog = products.map((p) => ({ ...p, stock: stock[p.id] ?? p.stock }))
-      return Response.json({ products: [...added, ...catalog] } satisfies InventoryResponse)
+    if (path === '/api/inventory' && method === 'GET') {
+      return Response.json({ products: await readProducts(env.DB) } satisfies InventoryResponse)
     }
 
-    if (url.pathname === '/api/products' && request.method === 'POST') {
-      return addProduct(request, env.DB)
+    if (path === '/api/products' && method === 'POST') return announce(await createProduct(request, env), 'products')
+    if (path.startsWith('/api/products/')) {
+      const id = path.slice('/api/products/'.length)
+      if (method === 'PATCH') return announce(await updateProduct(id, request, env), 'products')
+      if (method === 'DELETE') return announce(await deleteProduct(id, env), 'products')
     }
 
-    if (url.pathname === '/api/stock' && request.method === 'GET') {
-      return getStock(env.DB)
-    }
-
-    if (url.pathname === '/api/stock' && request.method === 'POST') {
-      const response = await changeStock(request, env.DB)
-      // Ответ отдаём сразу, а рассылка остальным идёт следом.
-      if (response.ok) ctx.waitUntil(room().publish())
-      return response
-    }
+    if (path === '/api/stock' && method === 'GET') return getStock(env.DB)
+    if (path === '/api/stock' && method === 'POST') return announce(await changeStock(request, env.DB), 'stock')
 
     return new Response(null, { status: 404 })
   },

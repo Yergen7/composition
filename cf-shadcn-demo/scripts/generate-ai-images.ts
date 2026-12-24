@@ -8,7 +8,6 @@ import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { imageKey } from '../shared/product-image.ts'
 import { generatePhoto, type AiRunner } from '../worker/ai-image.ts'
-import { products } from '../worker/products.ts'
 
 // Те же id, что в cloudflare.config.ts.
 const KV_ID = 'cef76d35894b4a2abc6870a1fa0c5327'
@@ -32,12 +31,13 @@ const ai: AiRunner = {
   },
 }
 
-// Кроме товаров из прайса — добавленные через форму (они лежат в базе в Cloudflare).
-const added = JSON.parse(
-  await cf('d1', 'query', DB_ID, '--sql', 'SELECT id, name, category, color FROM products'),
-)[0].results as { id: string; name: string; category: string; color: string }[]
-
-const queue = [...products, ...added]
+// Товары берём из базы в Cloudflare. У кого картинку выбрали в редакторе (image_version), тех не трогаем.
+const queue = JSON.parse(
+  await cf(
+    'd1', 'query', DB_ID, '--sql',
+    "SELECT id, name, description, category, color FROM products WHERE image_version = '' ORDER BY sort",
+  ),
+)[0].results as { id: string; name: string; description: string; category: string; color: string }[]
 const total = queue.length
 const failed: string[] = []
 let done = 0

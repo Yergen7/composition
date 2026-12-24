@@ -1,29 +1,48 @@
-// Картинки товаров хранятся в KV (привязка IMAGES).
+// Картинки товаров: отдаём сохранённые из KV и готовим новые для предпросмотра в редакторе.
+import { validateProduct } from '../shared/inventory.ts'
 import { imageKey, productImage } from '../shared/product-image.ts'
-import { generatePhoto } from './ai-image.ts'
+import { generatePhoto, improvePhoto, type AiRunner } from './ai-image.ts'
+import { readProduct } from './products-api.ts'
+import { imageType, readUpload } from './upload.ts'
 
-type Env = { DB: D1Database; IMAGES: KVNamespace; AI: Ai }
+type Env = { DB: D1Database; IMAGES: KVNamespace }
 
-export async function getImage(id: string, env: Env, ctx: ExecutionContext) {
-  const stored = await env.IMAGES.getWithMetadata<{ type?: string }>(imageKey(id), 'arrayBuffer')
+// GET /api/images/:id — адрес меняется вместе с картинкой (?image=метка).
+export async function getImage(id: string, version: string, env: Env) {
+  const stored = await env.IMAGES.getWithMetadata<{ type?: string }>(imageKey(id, version), 'arrayBuffer')
   // У нарисованных заранее картинок из прайса нет пометки о типе: это SVG.
   if (stored.value) return respond(stored.value, stored.metadata?.type ?? 'image/svg+xml; charset=utf-8')
 
-  // У товара из формы картинки ещё нет: просим нейросеть и сохраняем в KV.
-  const product = await env.DB.prepare('SELECT name, category, color FROM products WHERE id = ?1')
-    .bind(id)
-    .first<{ name: string; category: string; color: string }>()
+  // Картинку не выбрали: показываем нарисованный значок и не запоминаем его.
+  const product = await readProduct(env.DB, id)
   if (!product) return new Response(null, { status: 404 })
+  return respond(productImage(product), 'image/svg+xml; charset=utf-8', 'no-store')
+}
 
+// POST /api/images/preview — только показывает результат. В KV ничего не пишется.
+export async function previewImage(request: Request, ai: AiRunner) {
+  const upload = await readUpload(request)
+  if (upload instanceof Response) return upload
+
+  const { mode, name, description = '', category = '', color = '' } = upload.data as Record<string, string>
   try {
-    const photo = await generatePhoto(env.AI, product)
-    const type = 'image/jpeg'
-    ctx.waitUntil(env.IMAGES.put(imageKey(id), photo, { metadata: { type } }))
-    return respond(photo, type)
+    let photo: Uint8Array<ArrayBuffer>
+    if (mode === 'improve') {
+      if (!upload.image) return Response.json({ error: 'Сначала выберите фото' }, { status: 400 })
+      photo = await improvePhoto(ai, new Blob([upload.image.bytes], { type: upload.image.type }))
+    } else {
+      const errors = validateProduct({ name, description, color })
+      if (Object.keys(errors).length) return Response.json({ errors }, { status: 400 })
+      photo = await generatePhoto(ai, { name: name.trim(), description, category, color })
+    }
+    return respond(photo, imageType(photo) ?? 'image/jpeg', 'no-store')
   } catch (error) {
-    // Например, кончился дневной лимит: показываем рисунок и не сохраняем, чтобы попробовать снова.
     console.error('Workers AI не нарисовал картинку', error)
-    return respond(productImage(product), 'image/svg+xml; charset=utf-8', 'no-store')
+    const limit = String(error).includes('4006')
+    return Response.json(
+      { error: limit ? 'Кончился дневной лимит нейросети, попробуйте завтра' : 'Нейросеть не ответила, попробуйте ещё раз' },
+      { status: 502 },
+    )
   }
 }
 

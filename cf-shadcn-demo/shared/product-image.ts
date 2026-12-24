@@ -181,8 +181,8 @@ export const categoryKind = (category: string) => categories[category]?.[1]
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-// Ключ картинки в KV.
-export const imageKey = (id: string) => `product:${id}`
+// Ключ картинки в KV. У картинок, сделанных до редактора, метки нет.
+export const imageKey = (id: string, version = '') => (version ? `product:${id}:${version}` : `product:${id}`)
 
 export function productImage({ name, category, color = '' }: Item): string {
   const [hue, fallback] = categories[category] ?? [210, 'box']

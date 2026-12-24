@@ -1,4 +1,4 @@
-import { LayoutDashboard, Package } from 'lucide-react'
+import { LayoutDashboard, Package, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -11,11 +11,13 @@ import {
   SidebarItem,
 } from '@/components/layout/dashboard-layout'
 import { ProductRow } from '@/components/ProductRow'
-import { NewProductForm } from '@/components/products/new-product-form'
+import { ProductEditor } from '@/components/products/product-editor'
 import { FilterButton, FilterGroup } from '@/components/products/toolbar'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useInventory } from '@/hooks/use-inventory'
 import { OverviewView } from '@/views/overview-view'
+import type { Product } from '../shared/inventory.ts'
 
 const views = {
   overview: { title: 'Обзор склада', label: 'Обзор', Icon: LayoutDashboard },
@@ -37,7 +39,9 @@ function readSavedCategory(): string {
 
 function App() {
   const [view, setView] = useState<ViewId>('overview')
-  const { products, error, saveError, retry, adjustStock, addProduct } = useInventory()
+  const { products, error, saveError, retry, adjustStock, saveProduct, removeProduct } = useInventory()
+  // Что открыто в редакторе: товар, 'new' — новый, null — редактор закрыт.
+  const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState(readSavedCategory)
 
@@ -92,8 +96,13 @@ function App() {
       <PageContent>
         <PageHeader
           title={views[view].title}
-          description="Остатки и новые товары хранятся в общей базе Cloudflare D1"
-        />
+          description="Товары и остатки хранятся в Cloudflare D1, картинки — в KV"
+        >
+          <Button disabled={!products} onClick={() => setEditing('new')}>
+            <Plus />
+            Добавить товар
+          </Button>
+        </PageHeader>
         {saveError && (
           <p role="alert" className="text-sm text-destructive">
             {saveError}
@@ -105,9 +114,6 @@ function App() {
               <OverviewView products={items} onAdjust={adjustStock} />
             ) : (
               <>
-                <Panel title="Новый товар" description="Добавляется в общую базу">
-                  <NewProductForm categories={categories.slice(1)} onAdd={addProduct} />
-                </Panel>
                 <Panel title="Товары" description={`Показано: ${found.length} из ${items.length}`}>
                   <p className="mb-3 font-medium">Заканчивается: {lowCount}</p>
                   <Input
@@ -136,7 +142,7 @@ function App() {
                   ) : (
                     <ul className="flex flex-col divide-y">
                       {found.map((product) => (
-                        <ProductRow key={product.id} product={product} onAdjust={adjustStock} />
+                        <ProductRow key={product.id} product={product} onAdjust={adjustStock} onEdit={setEditing} />
                       ))}
                     </ul>
                   )}
@@ -145,6 +151,16 @@ function App() {
             )
           }
         </DataState>
+        {editing && (
+          <ProductEditor
+            product={editing === 'new' ? null : editing}
+            deleted={editing !== 'new' && !products?.some((p) => p.id === editing.id)}
+            categories={categories.slice(1)}
+            onSave={saveProduct}
+            onDelete={removeProduct}
+            onClose={() => setEditing(null)}
+          />
+        )}
       </PageContent>
     </DashboardLayout>
   )

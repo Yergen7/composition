@@ -1,14 +1,17 @@
-import { Minus, Plus } from 'lucide-react'
+import { Minus, Pencil, Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { Product } from '../../shared/inventory.ts'
+import { formatMoney } from '@/lib/stock'
+import { imageUrl, type Product } from '../../shared/inventory.ts'
 
 export function ProductRow({
   product,
   onAdjust,
+  onEdit,
 }: {
   product: Product
   onAdjust: (id: string, delta: number) => void
+  onEdit: (product: Product) => void
 }) {
   function changeStock(delta: number) {
     onAdjust(product.id, delta)
@@ -17,10 +20,9 @@ export function ProductRow({
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-      {/* Картинка лежит в KV, Worker отдаёт её по id товара. */}
+      {/* Картинка лежит в KV. У новой картинки новый адрес, поэтому она обновляется сразу. */}
       <img
-        // v=2: браузеры хранят картинки сутки, новый адрес заставляет взять свежие.
-        src={`/api/images/${product.id}?v=2`}
+        src={imageUrl(product)}
         alt=""
         width={64}
         height={64}
@@ -32,9 +34,11 @@ export function ProductRow({
         <p className="text-muted-foreground">
           {product.category}
           {product.color && ` · ${product.color}`}
+          {` · ${formatMoney(product.price)}`}
         </p>
+        {product.description && <p className="line-clamp-2 text-sm text-muted-foreground">{product.description}</p>}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-2">
         {product.stock < product.minStock && <Badge variant="destructive">мало</Badge>}
         <span className="w-10 text-right tabular-nums">{product.stock}</span>
         <Button
@@ -53,6 +57,9 @@ export function ProductRow({
           onClick={() => changeStock(1)}
         >
           <Plus />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label={`Изменить: ${product.name}`} onClick={() => onEdit(product)}>
+          <Pencil />
         </Button>
       </div>
     </li>

@@ -2,8 +2,10 @@ import { useEffect, type RefObject } from 'react'
 
 export type Stock = Record<string, number>
 
-// Сколько нажатий на «−» и «+» ещё не сохранено.
-export type Clicks = { pending: number }
+// Нажатия на «−» и «+»: сколько ещё не сохранено и сколько было всего.
+export type Clicks = { pending: number; total: number }
+
+type Message = { type: 'stock'; stock: Stock } | { type: 'products' }
 
 const INTERVAL = 5000
 
@@ -14,9 +16,14 @@ export async function requestStock(change?: { id: string; delta: number }): Prom
   return (await res.json()) as Stock
 }
 
-// Получает свежие остатки по WebSocket и отдаёт их в onStock.
-// Пока соединения нет, раз в 5 секунд спрашивает их сам и пробует подключиться снова.
-export function useStock(clicks: RefObject<Clicks>, onStock: (stock: Stock) => void) {
+// Слушает изменения с других устройств по WebSocket.
+// onStock — пришли новые остатки; onProductsChanged — изменились сами товары, список надо перечитать.
+// Пока соединения нет, раз в 5 секунд перечитываем список и пробуем подключиться снова.
+export function useStock(
+  clicks: RefObject<Clicks>,
+  onStock: (stock: Stock) => void,
+  onProductsChanged: () => void,
+) {
   useEffect(() => {
     let stopped = false
     let latest: Stock | null = null
@@ -36,31 +43,42 @@ export function useStock(clicks: RefObject<Clicks>, onStock: (stock: Stock) => v
       url.protocol = url.protocol.replace('http', 'ws') // http → ws, https → wss
       socket = new WebSocket(url)
       socket.onmessage = (event: MessageEvent<string>) => {
-        latest = JSON.parse(event.data) as Stock
-        show()
+        const message = JSON.parse(event.data) as Message
+        if (message.type === 'stock') {
+          latest = message.stock
+          show()
+        } else {
+          latest = null // свежий список придёт вместе с остатками
+          onProductsChanged()
+        }
       }
     }
     connect()
     const isOpen = () => socket.readyState === WebSocket.OPEN
 
-    const timer = setInterval(async () => {
+    const timer = setInterval(() => {
       if (isOpen()) return // сервер пришлёт сам
       if (socket.readyState === WebSocket.CLOSED) connect()
 
       console.log('спрашиваю остатки')
-      const stock = await requestStock().catch(() => null) // нет связи — спросим в следующий раз
-      if (stock && !isOpen()) {
-        latest = stock
-        show()
-      }
+      onProductsChanged()
     }, INTERVAL)
+
+    // Телефон «проснулся»: соединение могло тихо оборваться, поэтому перечитываем список.
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return
+      if (socket.readyState === WebSocket.CLOSED) connect()
+      onProductsChanged()
+    }
+    document.addEventListener('visibilitychange', wake)
 
     // Компонент уходит с экрана: останавливаем таймер и закрываем соединение.
     return () => {
       stopped = true
       clearTimeout(wait)
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', wake)
       socket.close()
     }
-  }, [clicks, onStock])
+  }, [clicks, onStock, onProductsChanged])
 }
