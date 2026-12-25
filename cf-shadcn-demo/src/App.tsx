@@ -64,11 +64,12 @@ function App() {
   // Если в localStorage записано название, которого нет среди категорий, показываем «Все».
   const selected = categories.includes(category) ? category : ALL
 
-  // Товар остаётся, если подходят и категория, и текст поиска (регистр не важен).
+  // Товар остаётся, если подходит категория, а текст поиска есть в названии или артикуле (регистр не важен).
+  const query = search.trim().toLowerCase()
   const found = (products ?? []).filter(
     (product) =>
       (selected === ALL || product.category === selected) &&
-      product.name.toLowerCase().includes(search.toLowerCase()),
+      (product.name.toLowerCase().includes(query) || product.sku.toLowerCase().includes(query)),
   )
 
   // Сколько товаров с остатком меньше минимума (по всему складу, без учёта фильтров).
@@ -132,8 +133,8 @@ function App() {
                   <p className="mb-3 font-medium">Заканчивается: {lowCount}</p>
                   <Input
                     type="search"
-                    aria-label="Поиск по названию"
-                    placeholder="Введите название техники"
+                    aria-label="Поиск по названию или артикулу"
+                    placeholder="Название или артикул"
                     className="mb-3 max-w-sm"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
