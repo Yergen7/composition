@@ -1,4 +1,5 @@
 import { Minus, Pencil, Plus } from 'lucide-react'
+import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatMoney } from '@/lib/stock'
@@ -30,7 +31,11 @@ export function ProductRow({
         className="size-16 shrink-0 rounded-md bg-muted object-cover"
       />
       <div className="min-w-0 flex-1 basis-40">
-        <p className="font-medium">{product.name}</p>
+        <p className="font-medium">
+          <Link to={`/product/${product.id}`} className="hover:underline">
+            {product.name}
+          </Link>
+        </p>
         <p className="text-muted-foreground">
           {product.category}
           {product.color && ` · ${product.color}`}

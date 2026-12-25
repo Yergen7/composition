@@ -1,5 +1,6 @@
 import { LayoutDashboard, Package, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Route, Routes } from 'react-router'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Panel } from '@/components/common/panel'
@@ -16,7 +17,9 @@ import { FilterButton, FilterGroup } from '@/components/products/toolbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useInventory } from '@/hooks/use-inventory'
+import { NotFoundView } from '@/views/not-found-view'
 import { OverviewView } from '@/views/overview-view'
+import { ProductView } from '@/views/product-view'
 import type { Product } from '../shared/inventory.ts'
 
 const views = {
@@ -79,7 +82,7 @@ function App() {
     document.title = `Всего товаров: ${total}`
   }, [total])
 
-  return (
+  const warehouse = (
     <DashboardLayout>
       <Sidebar title="Склад магазина компьютерной техники">
         {(Object.keys(views) as ViewId[]).map((id) => {
@@ -163,6 +166,15 @@ function App() {
         )}
       </PageContent>
     </DashboardLayout>
+  )
+
+  // Адреса переключаются внутри App, поэтому после «← Все товары» раздел, поиск и список остаются как были.
+  return (
+    <Routes>
+      <Route path="/" element={warehouse} />
+      <Route path="/product/:id" element={<ProductView />} />
+      <Route path="*" element={<NotFoundView />} />
+    </Routes>
   )
 }
 
