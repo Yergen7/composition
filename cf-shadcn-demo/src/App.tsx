@@ -1,6 +1,7 @@
 import { LayoutDashboard, Package, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router'
+import { AskWarehouse } from '@/components/assistant/ask-warehouse'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Panel } from '@/components/common/panel'
@@ -16,6 +17,7 @@ import { ProductEditor } from '@/components/products/product-editor'
 import { FilterButton, FilterGroup } from '@/components/products/toolbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useAssistant } from '@/hooks/use-assistant'
 import { useInventory } from '@/hooks/use-inventory'
 import { NotFoundView } from '@/views/not-found-view'
 import { OverviewView } from '@/views/overview-view'
@@ -47,6 +49,7 @@ function App() {
   // Что открыто в редакторе: товар, 'new' — новый, null — редактор закрыт.
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [search, setSearch] = useState('')
+  const assistant = useAssistant()
   const [category, setCategory] = useState(readSavedCategory)
 
   // Каждый раз, когда выбрали другую категорию, запоминаем её.
@@ -123,6 +126,7 @@ function App() {
             {saveError}
           </p>
         )}
+        <AskWarehouse {...assistant} />
         <DataState data={products} error={error} onRetry={retry}>
           {(items) =>
             view === 'overview' ? (

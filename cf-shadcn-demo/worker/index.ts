@@ -1,5 +1,6 @@
 import type { InventoryResponse } from '../shared/inventory.ts'
 import type { AiRunner } from './ai-image.ts'
+import { askAssistant } from './assistant.ts'
 import { getImage, previewImage } from './images.ts'
 import { createProduct, deleteProduct, readProducts, updateProduct } from './products-api.ts'
 import { changeStock, getStock } from './stock.ts'
@@ -35,6 +36,8 @@ export default {
     if (path.startsWith('/api/images/') && method === 'GET') {
       return getImage(path.slice('/api/images/'.length), url.searchParams.get('image') ?? '', env)
     }
+
+    if (path === '/api/assistant' && method === 'POST') return askAssistant(request, env.DB, env.AI as unknown as AiRunner)
 
     if (path === '/api/inventory' && method === 'GET') {
       return Response.json({ products: await readProducts(env.DB) } satisfies InventoryResponse)
