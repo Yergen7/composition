@@ -1,6 +1,6 @@
 import { LayoutDashboard, Package, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useNavigate } from 'react-router'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Panel } from '@/components/common/panel'
@@ -41,7 +41,8 @@ function readSavedCategory(): string {
 }
 
 function App() {
-  const [view, setView] = useState<ViewId>('overview')
+  // Если сайт открыли сразу на странице товара, раздел — «Товары»: туда и вернёт «← Все товары».
+  const [view, setView] = useState<ViewId>(() => (location.pathname.startsWith('/product/') ? 'products' : 'overview'))
   const { products, error, saveError, retry, adjustStock, saveProduct, removeProduct } = useInventory()
   // Что открыто в редакторе: товар, 'new' — новый, null — редактор закрыт.
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
@@ -82,19 +83,29 @@ function App() {
     document.title = `Всего товаров: ${total}`
   }, [total])
 
+  const navigate = useNavigate()
+  // Меню общее для склада и страницы товара; из страницы товара пункт меню возвращает на склад.
+  const openView = (id: ViewId) => {
+    setView(id)
+    navigate('/')
+  }
+  const sidebar = (
+    <Sidebar title="Склад магазина компьютерной техники">
+      {(Object.keys(views) as ViewId[]).map((id) => {
+        const { label, Icon } = views[id]
+        return (
+          <SidebarItem key={id} active={id === view} onSelect={() => openView(id)}>
+            <Icon />
+            {label}
+          </SidebarItem>
+        )
+      })}
+    </Sidebar>
+  )
+
   const warehouse = (
     <DashboardLayout>
-      <Sidebar title="Склад магазина компьютерной техники">
-        {(Object.keys(views) as ViewId[]).map((id) => {
-          const { label, Icon } = views[id]
-          return (
-            <SidebarItem key={id} active={id === view} onSelect={() => setView(id)}>
-              <Icon />
-              {label}
-            </SidebarItem>
-          )
-        })}
-      </Sidebar>
+      {sidebar}
 
       <PageContent>
         <PageHeader
@@ -172,7 +183,17 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={warehouse} />
-      <Route path="/product/:id" element={<ProductView />} />
+      <Route
+        path="/product/:id"
+        element={
+          <DashboardLayout>
+            {sidebar}
+            <PageContent>
+              <ProductView products={products} error={error} onRetry={retry} />
+            </PageContent>
+          </DashboardLayout>
+        }
+      />
       <Route path="*" element={<NotFoundView />} />
     </Routes>
   )
