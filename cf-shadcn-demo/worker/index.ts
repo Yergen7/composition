@@ -1,6 +1,7 @@
 import type { InventoryResponse } from '../shared/inventory.ts'
 import type { AiRunner } from './ai-image.ts'
 import { askAssistant } from './assistant.ts'
+import { reviewImage } from './image-review.ts'
 import { getImage, previewImage } from './images.ts'
 import { createProduct, deleteProduct, readProducts, updateProduct } from './products-api.ts'
 import { changeStock, getStock } from './stock.ts'
@@ -32,6 +33,7 @@ export default {
       return room().fetch(request)
     }
 
+    if (path === '/api/images/review' && method === 'POST') return reviewImage(request, env.AI as unknown as AiRunner)
     if (path === '/api/images/preview' && method === 'POST') return previewImage(request, env.AI as unknown as AiRunner)
     if (path.startsWith('/api/images/') && method === 'GET') {
       return getImage(path.slice('/api/images/'.length), url.searchParams.get('image') ?? '', env)

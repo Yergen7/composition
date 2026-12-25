@@ -1,4 +1,4 @@
-// Разбор формы из редактора: поле data (JSON) и, если есть, файл image.
+// Разбор формы из редактора: поле data (JSON) и, если есть, файлы image и original (исходное фото).
 
 export type Upload = { bytes: ArrayBuffer; type: string }
 
@@ -15,8 +15,21 @@ export function imageType(bytes: Uint8Array) {
 
 const fail = (errors: Record<string, string>, status = 400) => Response.json({ errors }, { status })
 
+// Достаёт из формы один файл-картинку. null — файла нет, Response — файл плохой.
+async function readImage(form: FormData, field: string): Promise<Upload | Response | null> {
+  const file = form.get(field) as File | string | null
+  if (!file || typeof file === 'string') return null
+  if (file.size > MAX_IMAGE) return fail({ image: 'Картинка слишком большая: не больше 2 МБ' }, 413)
+
+  const bytes = await file.arrayBuffer()
+  const type = imageType(new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength)))
+  // SVG не принимаем: в нём может быть скрипт.
+  if (!type) return fail({ image: 'Нужна картинка JPEG, PNG или WebP' })
+  return { bytes, type }
+}
+
 export async function readUpload(request: Request) {
-  if (Number(request.headers.get('Content-Length')) > MAX_IMAGE + 64 * 1024) {
+  if (Number(request.headers.get('Content-Length')) > 2 * MAX_IMAGE + 64 * 1024) {
     return fail({ image: 'Картинка слишком большая: не больше 2 МБ' }, 413)
   }
 
@@ -30,14 +43,10 @@ export async function readUpload(request: Request) {
   }
   if (!form || !data) return Response.json({ error: 'Нужна форма с полем data' }, { status: 400 })
 
-  const file = form.get('image') as File | string | null
-  if (!file || typeof file === 'string') return { data, image: null }
-  if (file.size > MAX_IMAGE) return fail({ image: 'Картинка слишком большая: не больше 2 МБ' }, 413)
+  const image = await readImage(form, 'image')
+  if (image instanceof Response) return image
+  const original = await readImage(form, 'original')
+  if (original instanceof Response) return original
 
-  const bytes = await file.arrayBuffer()
-  const type = imageType(new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength)))
-  // SVG не принимаем: в нём может быть скрипт.
-  if (!type) return fail({ image: 'Нужна картинка JPEG, PNG или WebP' })
-
-  return { data, image: { bytes, type } satisfies Upload }
+  return { data, image, original }
 }

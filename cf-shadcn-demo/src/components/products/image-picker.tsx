@@ -1,9 +1,11 @@
 // Картинка в редакторе: своё фото как есть, своё фото, улучшенное нейросетью, или картинка по описанию.
 // Здесь только предпросмотр. Выбранная картинка попадает в KV после кнопки «Сохранить».
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { apiError } from '@/hooks/use-inventory'
 import { preparePhoto } from '@/lib/photo'
+import { verdictLabels, type ImageReview } from '../../../shared/image-review.ts'
 import type { ProductFields } from '../../../shared/inventory.ts'
 
 export type Picked = { blob: Blob; source: 'photo' | 'improved' | 'generated' }
@@ -30,6 +32,9 @@ async function requestPreview(data: object, image?: Blob) {
   return res.blob()
 }
 
+// Оценка относится к конкретной картинке (blob): при смене картинки старая оценка не показывается.
+type Review = { blob: Blob; result?: ImageReview; failed?: boolean }
+
 export function ImagePicker({
   currentUrl,
   details,
@@ -49,17 +54,36 @@ export function ImagePicker({
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [review, setReview] = useState<Review | null>(null)
   const input = useRef<HTMLInputElement>(null)
 
   const photoUrl = useObjectUrl(photo)
   const pickedUrl = useObjectUrl(value?.blob ?? null)
 
-  async function run(source: Picked['source'], make: () => Promise<Blob>) {
+  // Другая модель смотрит на готовую картинку. Это подсказка: сохранить можно и без неё.
+  async function evaluate(blob: Blob, source: Picked['source'], original?: Blob) {
+    setReview({ blob })
+    try {
+      const form = new FormData()
+      form.append('data', JSON.stringify({ mode: source === 'improved' ? 'improve' : 'generate', ...details }))
+      form.append('image', blob, 'image')
+      if (original) form.append('original', original, 'original')
+      const res = await fetch('/api/images/review', { method: 'POST', body: form })
+      if (!res.ok) throw await apiError(res)
+      setReview({ blob, result: (await res.json()) as ImageReview })
+    } catch {
+      setReview({ blob, failed: true })
+    }
+  }
+
+  async function run(source: Picked['source'], make: () => Promise<{ blob: Blob; original?: Blob }>) {
     setBusy(true)
     onBusy(true)
     setMessage('')
     try {
-      onChange({ blob: await make(), source })
+      const { blob, original } = await make()
+      onChange({ blob, source })
+      void evaluate(blob, source, original)
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Не получилось')
     } finally {
@@ -82,12 +106,18 @@ export function ImagePicker({
 
   // Модели нужно квадратное фото меньше 512×512.
   const improve = () =>
-    run('improved', async () => requestPreview({ mode: 'improve' }, await preparePhoto(photo!, 511, true)))
+    run('improved', async () => {
+      const original = await preparePhoto(photo!, 511, true)
+      return { blob: await requestPreview({ mode: 'improve' }, original), original }
+    })
   // Нейросеть отдаёт крупную картинку: уменьшаем, чтобы не занимать лишнее место в KV.
   const generate = () =>
-    run('generated', async () => preparePhoto(await requestPreview({ mode: 'generate', ...details }), 640))
+    run('generated', async () => ({
+      blob: await preparePhoto(await requestPreview({ mode: 'generate', ...details }), 640),
+    }))
 
   const shown = pickedUrl ?? currentUrl
+  const verdict = review && review.blob === value?.blob ? review : null
 
   return (
     <fieldset className="flex flex-col gap-2" disabled={busy}>
@@ -112,6 +142,30 @@ export function ImagePicker({
           </figure>
         )}
       </div>
+
+      {verdict && (
+        <div aria-live="polite" className="flex max-w-prose flex-col gap-1 rounded-md border p-2 text-sm">
+          {verdict.result ? (
+            <>
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground">Нейросеть посмотрела на картинку:</span>
+                <Badge variant={verdict.result.verdict === 'good' ? 'secondary' : verdict.result.verdict === 'bad' ? 'destructive' : 'outline'}>
+                  {verdictLabels[verdict.result.verdict]}
+                </Badge>
+              </p>
+              <p>{verdict.result.comment}</p>
+              <p className="text-xs text-muted-foreground">
+                Это мнение нейросети, она может ошибаться.
+                {verdict.result.verdict !== 'good' && ' Можно сделать картинку ещё раз.'}
+              </p>
+            </>
+          ) : (
+            <p className="text-muted-foreground">
+              {verdict.failed ? 'Оценить картинку не получилось: посмотрите на неё сами.' : 'Нейросеть смотрит на картинку…'}
+            </p>
+          )}
+        </div>
+      )}
 
       <input
         ref={input}
