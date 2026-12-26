@@ -1,21 +1,38 @@
 // Товары в D1 (таблицы products и stock) и их картинки в KV.
-import { validateProduct, type FieldErrors, type Product, type ProductFields } from '../shared/inventory.ts'
+import { validateProduct, type FieldErrors, type ImageCredit, type Product, type ProductFields } from '../shared/inventory.ts'
 import { imageKey } from '../shared/product-image.ts'
 import { readUpload, type Upload } from './upload.ts'
 
 type Env = { DB: D1Database; IMAGES: KVNamespace }
 
 const SELECT = `SELECT p.id, p.sku, p.name, p.description, p.category, COALESCE(s.qty, 0) AS stock,
-    p.min_stock AS minStock, p.price, p.location, p.color, p.image_version AS imageVersion
+    p.min_stock AS minStock, p.price, p.location, p.color, p.image_version AS imageVersion,
+    p.image_credit AS imageCredit
   FROM products p LEFT JOIN stock s ON s.product_id = p.id`
 
-export async function readProducts(db: D1Database) {
-  const { results } = await db.prepare(`${SELECT} ORDER BY p.sort`).all<Product>()
-  return results
+// В базе автор картинки лежит текстом (JSON), на страницу уходит объектом.
+type Row = Omit<Product, 'imageCredit'> & { imageCredit: string }
+
+function parseCredit(text: string): ImageCredit | null {
+  if (!text) return null
+  try {
+    return JSON.parse(text) as ImageCredit
+  } catch {
+    return null
+  }
 }
 
-export const readProduct = (db: D1Database, id: string) =>
-  db.prepare(`${SELECT} WHERE p.id = ?1`).bind(id).first<Product>()
+const toProduct = (row: Row): Product => ({ ...row, imageCredit: parseCredit(row.imageCredit) })
+
+export async function readProducts(db: D1Database) {
+  const { results } = await db.prepare(`${SELECT} ORDER BY p.sort`).all<Row>()
+  return results.map(toProduct)
+}
+
+export async function readProduct(db: D1Database, id: string) {
+  const row = await db.prepare(`${SELECT} WHERE p.id = ?1`).bind(id).first<Row>()
+  return row ? toProduct(row) : null
+}
 
 // Какие поля можно менять и в каких колонках они лежат (остаток — отдельно, в таблице stock).
 const COLUMNS = {
@@ -40,6 +57,26 @@ function pickFields(data: Record<string, unknown>) {
   return fields
 }
 
+// Данные об авторе приходят со страницы, поэтому проверяем каждое поле. undefined — данные испорчены.
+function checkCredit(value: unknown): ImageCredit | null | undefined {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const text = (field: unknown, max: number) => (typeof field === 'string' && field.length <= max ? field.trim() : null)
+  const title = text(raw.title, 200)
+  const author = text(raw.author, 200)
+  const license = text(raw.license, 100)
+  const licenseUrl = text(raw.licenseUrl, 300)
+  const sourceUrl = text(raw.sourceUrl, 500)
+  if (title === null || author === null || license === null || licenseUrl === null || sourceUrl === null) return undefined
+  if (!license || !sourceUrl.startsWith('https://commons.wikimedia.org/wiki/')) return undefined
+  if (licenseUrl && !licenseUrl.startsWith('https://')) return undefined
+  if (typeof raw.changed !== 'boolean') return undefined
+  return { title, author, license, licenseUrl, sourceUrl, changed: raw.changed }
+}
+
+const badCredit = () => invalid({ image: 'Неверные данные об авторе картинки' })
+
 async function saveImage(kv: KVNamespace, id: string, image: Upload) {
   // Новый ключ на каждую картинку: его ещё никто не читал, поэтому старая копия нигде не застрянет.
   const version = crypto.randomUUID().slice(0, 8)
@@ -57,6 +94,8 @@ export async function createProduct(request: Request, env: Env) {
   const errors = validateProduct({ name: '', category: '', price: NaN, stock: NaN, ...fields })
   if (Object.keys(errors).length) return invalid(errors)
   const input = fields as ProductFields
+  const credit = checkCredit(upload.data.credit)
+  if (credit === undefined) return badCredit()
 
   const id = crypto.randomUUID()
   const version = upload.image ? await saveImage(env.IMAGES, id, upload.image) : ''
@@ -64,8 +103,8 @@ export async function createProduct(request: Request, env: Env) {
   // batch выполняется одной транзакцией: товар и его остаток появляются вместе.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO products (id, sku, name, description, category, min_stock, price, location, color, image_version, sort)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '—', ?8, ?9, ?10)`,
+      `INSERT INTO products (id, sku, name, description, category, min_stock, price, location, color, image_version, image_credit, sort)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '—', ?8, ?9, ?10, ?11)`,
     ).bind(
       id,
       `NEW-${id.slice(0, 8).toUpperCase()}`,
@@ -76,6 +115,7 @@ export async function createProduct(request: Request, env: Env) {
       input.price,
       input.color,
       version,
+      upload.image && credit ? JSON.stringify(credit) : '',
       -Date.now(), // новые товары — в начале списка
     ),
     env.DB.prepare('INSERT INTO stock (product_id, qty) VALUES (?1, ?2)').bind(id, input.stock),
@@ -94,6 +134,9 @@ export async function updateProduct(id: string, request: Request, env: Env) {
   const errors = validateProduct(fields)
   if (Object.keys(errors).length) return invalid(errors)
 
+  const credit = checkCredit(upload.data.credit)
+  if (credit === undefined) return badCredit()
+
   const current = await readProduct(env.DB, id)
   if (!current) return notFound()
 
@@ -108,6 +151,9 @@ export async function updateProduct(id: string, request: Request, env: Env) {
   if (upload.image) {
     columns.push('image_version')
     values.push(await saveImage(env.IMAGES, id, upload.image))
+    // Новая картинка: автор берётся от неё. У своей и нарисованной автора нет, прежний стирается.
+    columns.push('image_credit')
+    values.push(credit ? JSON.stringify(credit) : '')
   }
 
   const statements: D1PreparedStatement[] = []

@@ -1,6 +1,7 @@
 // Окно редактора: добавить товар, изменить любое поле, удалить.
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ImagePicker, type Picked } from '@/components/products/image-picker'
+import { ImagePicker } from '@/components/products/image-picker'
+import type { Picked } from '@/components/products/picked'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiError } from '@/hooks/use-inventory'
@@ -10,6 +11,7 @@ import {
   MAX_DESCRIPTION,
   validateProduct,
   type FieldErrors,
+  type ImageCredit,
   type Product,
   type ProductFields,
 } from '../../../shared/inventory.ts'
@@ -78,7 +80,12 @@ export function ProductEditor({
   /** Пока окно было открыто, товар удалили на другом устройстве */
   deleted: boolean
   categories: string[]
-  onSave: (id: string | null, fields: Partial<ProductFields>, image: Blob | null) => Promise<void>
+  onSave: (
+    id: string | null,
+    fields: Partial<ProductFields>,
+    image: Blob | null,
+    credit: ImageCredit | null,
+  ) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onClose: () => void
 }) {
@@ -142,7 +149,7 @@ export function ProductEditor({
           Object.entries(fields).filter(([key]) => form[key as keyof Form] !== initial[key as keyof Form]),
         ) as Partial<ProductFields>)
       : fields
-    void run(() => onSave(product?.id ?? null, changed, picked?.blob ?? null))
+    void run(() => onSave(product?.id ?? null, changed, picked?.blob ?? null, picked?.credit ?? null))
   }
 
   const busy = saving || drawing
@@ -207,6 +214,7 @@ export function ProductEditor({
 
         <ImagePicker
           currentUrl={product ? imageUrl(product) : null}
+          currentCredit={product?.imageCredit ?? null}
           details={fields}
           value={picked}
           error={serverErrors.image}

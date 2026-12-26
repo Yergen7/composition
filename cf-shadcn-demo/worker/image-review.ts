@@ -4,7 +4,7 @@ import type { ImageReview } from '../shared/image-review.ts'
 import type { AiRunner } from './ai-image.ts'
 import { readUpload, type Upload } from './upload.ts'
 
-const MODEL = '@cf/google/gemma-4-26b-a4b-it'
+export const MODEL = '@cf/google/gemma-4-26b-a4b-it'
 
 const base64 = (bytes: ArrayBuffer) => {
   const view = new Uint8Array(bytes)
@@ -12,12 +12,24 @@ const base64 = (bytes: ArrayBuffer) => {
   for (let i = 0; i < view.length; i += 0x8000) text += String.fromCharCode(...view.subarray(i, i + 0x8000))
   return btoa(text)
 }
-const part = (image: Upload) => ({
+export const part = (image: Upload) => ({
   type: 'image_url',
   image_url: { url: `data:${image.type};base64,${base64(image.bytes)}` },
 })
 
 // Модель только отвечает на конкретные вопросы о картинке. Вердикт считает код: так «не тот товар» не смешивается с мелкими недочётами.
+// Достаёт из ответа модели JSON-объект: она иногда добавляет слова вокруг него.
+export function extractJson(text: string): Record<string, unknown> | null {
+  const json = text.match(/\{[\s\S]*\}/)?.[0]
+  if (!json) return null
+  try {
+    const value: unknown = JSON.parse(json)
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 const FORMAT =
   'Ответь только JSON без пояснений с полями: ' +
   '"seen" — что за предмет на картинке, 2–6 слов; ' +
@@ -68,7 +80,7 @@ type Findings = {
   cleanBackground: boolean
 }
 
-const short = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 120) : '')
+export const short = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 120) : '')
 
 // Модель отвечает текстом: достаём из него JSON и проверяем тип каждого поля.
 function parse(text: string): Findings | null {

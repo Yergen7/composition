@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { ImageCreditLine } from '@/components/products/image-credit'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { formatMoney } from '@/lib/stock'
@@ -43,13 +44,16 @@ function ProductCard({ product }: { product: Product }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-6 lg:flex-row">
-        <img
-          src={imageUrl(product)}
-          alt={product.name}
-          width={320}
-          height={320}
-          className="aspect-square h-auto w-full max-w-80 shrink-0 self-center rounded-lg bg-muted object-contain lg:self-start"
-        />
+        <div className="flex w-full max-w-80 shrink-0 flex-col gap-2 self-center lg:self-start">
+          <img
+            src={imageUrl(product)}
+            alt={product.name}
+            width={320}
+            height={320}
+            className="aspect-square h-auto w-full rounded-lg bg-muted object-contain"
+          />
+          {product.imageCredit && <ImageCreditLine credit={product.imageCredit} />}
+        </div>
         <div className="flex min-w-0 flex-col gap-4">
           <div>
             <p className="text-sm text-muted-foreground">{product.category}</p>

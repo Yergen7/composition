@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FieldErrors, InventoryResponse, Product, ProductFields } from '../../shared/inventory.ts'
+import type { FieldErrors, ImageCredit, InventoryResponse, Product, ProductFields } from '../../shared/inventory.ts'
 import { requestStock, useStock, type Clicks, type Stock } from './use-stock.ts'
 
 // Ошибка от сервера: общий текст и подсказки для отдельных полей.
@@ -107,9 +107,10 @@ export function useInventory() {
 
   // Создаёт товар (id = null) или меняет существующий. image — выбранная в редакторе картинка.
   const saveProduct = useCallback(
-    async (id: string | null, fields: Partial<ProductFields>, image: Blob | null) => {
+    async (id: string | null, fields: Partial<ProductFields>, image: Blob | null, credit: ImageCredit | null = null) => {
       const form = new FormData()
-      form.append('data', JSON.stringify(fields))
+      // Автор и лицензия сохраняются вместе с картинкой; у своей и нарисованной их нет (credit = null).
+      form.append('data', JSON.stringify(image ? { ...fields, credit } : fields))
       if (image) form.append('image', image, 'image')
       const res = await fetch(id ? `/api/products/${id}` : '/api/products', {
         method: id ? 'PATCH' : 'POST',

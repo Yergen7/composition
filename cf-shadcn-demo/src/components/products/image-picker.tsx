@@ -1,35 +1,24 @@
-// Картинка в редакторе: своё фото как есть, своё фото, улучшенное нейросетью, или картинка по описанию.
+// Картинка в редакторе: своё фото, своё фото с улучшением нейросетью, картинка по описанию или найденная в интернете.
 // Здесь только предпросмотр. Выбранная картинка попадает в KV после кнопки «Сохранить».
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { apiError } from '@/hooks/use-inventory'
+import { requestPreview } from '@/lib/image-api'
 import { preparePhoto } from '@/lib/photo'
+import { useObjectUrl } from '@/lib/use-object-url'
 import { verdictLabels, type ImageReview } from '../../../shared/image-review.ts'
-import type { ProductFields } from '../../../shared/inventory.ts'
+import type { ImageCredit, ProductFields } from '../../../shared/inventory.ts'
+import { ImageCreditLine } from './image-credit'
+import type { Picked } from './picked'
+import { useWebImage } from './web-image'
 
-export type Picked = { blob: Blob; source: 'photo' | 'improved' | 'generated' }
-
-const labels = {
+const labels: Record<Picked['source'], string> = {
   photo: 'Ваше фото, без изменений',
   improved: 'Фото, улучшенное нейросетью',
   generated: 'Создано нейросетью по названию и описанию',
-}
-
-// Адрес для показа картинки, которая пока есть только в памяти браузера.
-function useObjectUrl(blob: Blob | null) {
-  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob])
-  useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url])
-  return url
-}
-
-async function requestPreview(data: object, image?: Blob) {
-  const form = new FormData()
-  form.append('data', JSON.stringify(data))
-  if (image) form.append('image', image, 'image')
-  const res = await fetch('/api/images/preview', { method: 'POST', body: form })
-  if (!res.ok) throw await apiError(res)
-  return res.blob()
+  found: 'Найдено в интернете, без изменений',
+  'found-improved': 'Найдено в интернете и улучшено нейросетью',
 }
 
 // Оценка относится к конкретной картинке (blob): при смене картинки старая оценка не показывается.
@@ -37,6 +26,7 @@ type Review = { blob: Blob; result?: ImageReview; failed?: boolean }
 
 export function ImagePicker({
   currentUrl,
+  currentCredit,
   details,
   value,
   error,
@@ -44,7 +34,9 @@ export function ImagePicker({
   onBusy,
 }: {
   currentUrl: string | null
-  /** Что сейчас введено в форме: по этому нейросеть рисует картинку */
+  /** Автор и лицензия картинки, которая лежит в базе */
+  currentCredit: ImageCredit | null
+  /** Что сейчас введено в форме: по этому нейросеть рисует картинку и ищет её в интернете */
   details: Pick<ProductFields, 'name' | 'description' | 'category' | 'color'>
   value: Picked | null
   error?: string
@@ -60,12 +52,19 @@ export function ImagePicker({
   const photoUrl = useObjectUrl(photo)
   const pickedUrl = useObjectUrl(value?.blob ?? null)
 
+  // Пока что-то делается, блокируем кнопки здесь и «Сохранить» в редакторе.
+  const setWorking = (working: boolean) => {
+    setBusy(working)
+    onBusy(working)
+  }
+
   // Другая модель смотрит на готовую картинку. Это подсказка: сохранить можно и без неё.
   async function evaluate(blob: Blob, source: Picked['source'], original?: Blob) {
     setReview({ blob })
     try {
       const form = new FormData()
-      form.append('data', JSON.stringify({ mode: source === 'improved' ? 'improve' : 'generate', ...details }))
+      const mode = source === 'improved' || source === 'found-improved' ? 'improve' : 'generate'
+      form.append('data', JSON.stringify({ mode, ...details }))
       form.append('image', blob, 'image')
       if (original) form.append('original', original, 'original')
       const res = await fetch('/api/images/review', { method: 'POST', body: form })
@@ -77,8 +76,7 @@ export function ImagePicker({
   }
 
   async function run(source: Picked['source'], make: () => Promise<{ blob: Blob; original?: Blob }>) {
-    setBusy(true)
-    onBusy(true)
+    setWorking(true)
     setMessage('')
     try {
       const { blob, original } = await make()
@@ -87,8 +85,7 @@ export function ImagePicker({
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Не получилось')
     } finally {
-      setBusy(false)
-      onBusy(false)
+      setWorking(false)
     }
   }
 
@@ -116,7 +113,10 @@ export function ImagePicker({
       blob: await preparePhoto(await requestPreview({ mode: 'generate', ...details }), 640),
     }))
 
+  const web = useWebImage({ details, onChange, onBusy: setWorking, evaluate, onDraw: generate })
+
   const shown = pickedUrl ?? currentUrl
+  const credit = value ? value.credit : currentCredit
   const verdict = review && review.blob === value?.blob ? review : null
 
   return (
@@ -142,6 +142,7 @@ export function ImagePicker({
           </figure>
         )}
       </div>
+      {credit && <ImageCreditLine credit={credit} />}
 
       {verdict && (
         <div aria-live="polite" className="flex max-w-prose flex-col gap-1 rounded-md border p-2 text-sm">
@@ -149,7 +150,11 @@ export function ImagePicker({
             <>
               <p className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground">Нейросеть посмотрела на картинку:</span>
-                <Badge variant={verdict.result.verdict === 'good' ? 'secondary' : verdict.result.verdict === 'bad' ? 'destructive' : 'outline'}>
+                <Badge
+                  variant={
+                    verdict.result.verdict === 'good' ? 'secondary' : verdict.result.verdict === 'bad' ? 'destructive' : 'outline'
+                  }
+                >
                   {verdictLabels[verdict.result.verdict]}
                 </Badge>
               </p>
@@ -191,6 +196,9 @@ export function ImagePicker({
             {value?.source === 'improved' ? 'Улучшить ещё раз' : 'Улучшить через ИИ'}
           </Button>
         )}
+        <Button type="button" variant="outline" size="sm" onClick={() => void web.start()} disabled={!details.name.trim()}>
+          Найти в интернете
+        </Button>
         <Button type="button" variant="outline" size="sm" onClick={generate} disabled={!details.name.trim()}>
           {value?.source === 'generated' ? 'Создать ещё раз' : 'Создать по названию и описанию'}
         </Button>
@@ -200,10 +208,13 @@ export function ImagePicker({
           </Button>
         )}
       </div>
+
+      {web.panel}
+
       <p role="status" className="text-sm text-destructive">
         {message || error}
       </p>
-      {busy && <p className="text-sm text-muted-foreground">Нейросеть рисует, это займёт несколько секунд…</p>}
+      {busy && <p className="text-sm text-muted-foreground">Нейросеть работает, это займёт несколько секунд…</p>}
     </fieldset>
   )
 }

@@ -122,7 +122,7 @@ export async function generatePhoto(ai: AiRunner, item: Item) {
 // Редактирует присланное фото: меняет фон и свет, сам товар оставляет. Модель принимает фото меньше 512×512.
 const EDIT_MODEL = '@cf/black-forest-labs/flux-2-klein-4b'
 
-export async function improvePhoto(ai: AiRunner, photo: Blob) {
+export async function improvePhoto(ai: AiRunner, photo: Blob, seed = Math.floor(Math.random() * 2 ** 31)) {
   const form = new FormData()
   form.append(
     'prompt',
@@ -135,6 +135,7 @@ export async function improvePhoto(ai: AiRunner, photo: Blob) {
   form.append('input_image_0', photo, 'photo.jpg')
   form.append('width', '512')
   form.append('height', '512')
+  form.append('seed', String(seed))
 
   // Так FormData превращается в поток и заголовок с границей частей.
   const encoded = new Response(form)
@@ -143,4 +144,19 @@ export async function improvePhoto(ai: AiRunner, photo: Blob) {
   })) as { image?: string }
   if (!image) throw new Error('модель не вернула картинку')
   return Uint8Array.from(atob(image), (c) => c.charCodeAt(0))
+}
+
+// Собственный фильтр нейросети (ошибка 3030) иногда срабатывает на безобидных фото. С другим «зерном» результат другой,
+// поэтому пробуем до трёх раз, прежде чем сдаться.
+export async function improvePhotoRetrying(ai: AiRunner, photo: Blob) {
+  let last: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await improvePhoto(ai, photo)
+    } catch (error) {
+      last = error
+      if (!String(error).includes('3030')) throw error
+    }
+  }
+  throw last
 }

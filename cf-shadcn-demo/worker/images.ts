@@ -1,7 +1,7 @@
 // Картинки товаров: отдаём сохранённые из KV и готовим новые для предпросмотра в редакторе.
 import { validateProduct } from '../shared/inventory.ts'
 import { imageKey, productImage } from '../shared/product-image.ts'
-import { generatePhoto, improvePhoto, type AiRunner } from './ai-image.ts'
+import { generatePhoto, improvePhotoRetrying, type AiRunner } from './ai-image.ts'
 import { readProduct } from './products-api.ts'
 import { imageType, readUpload } from './upload.ts'
 
@@ -29,7 +29,7 @@ export async function previewImage(request: Request, ai: AiRunner) {
     let photo: Uint8Array<ArrayBuffer>
     if (mode === 'improve') {
       if (!upload.image) return Response.json({ error: 'Сначала выберите фото' }, { status: 400 })
-      photo = await improvePhoto(ai, new Blob([upload.image.bytes], { type: upload.image.type }))
+      photo = await improvePhotoRetrying(ai, new Blob([upload.image.bytes], { type: upload.image.type }))
     } else {
       const errors = validateProduct({ name, description, color })
       if (Object.keys(errors).length) return Response.json({ errors }, { status: 400 })
@@ -39,14 +39,22 @@ export async function previewImage(request: Request, ai: AiRunner) {
   } catch (error) {
     console.error('Workers AI не нарисовал картинку', error)
     const limit = String(error).includes('4006')
+    // 3030 — собственный фильтр нейросети: иногда он срабатывает и на безобидных картинках.
+    const flagged = String(error).includes('3030')
     return Response.json(
-      { error: limit ? 'Кончился дневной лимит нейросети, попробуйте завтра' : 'Нейросеть не ответила, попробуйте ещё раз' },
+      {
+        error: limit
+          ? 'Кончился дневной лимит нейросети, попробуйте завтра'
+          : flagged
+            ? 'Нейросеть отказалась обрабатывать эту картинку: сработал её собственный фильтр. Возьмите другую или оставьте как есть.'
+            : 'Нейросеть не ответила, попробуйте ещё раз',
+      },
       { status: 502 },
     )
   }
 }
 
-function respond(body: BodyInit, type: string, cache = 'public, max-age=86400') {
+export function respond(body: BodyInit, type: string, cache = 'public, max-age=86400') {
   return new Response(body, {
     headers: {
       'Content-Type': type,

@@ -1,5 +1,18 @@
 // Types shared by the Worker API and the React app.
 
+/** Откуда картинка, если она найдена в интернете (Wikimedia Commons) */
+export type ImageCredit = {
+  title: string
+  author: string
+  license: string
+  /** Ссылка на текст лицензии, если она есть */
+  licenseUrl: string
+  /** Страница файла на Wikimedia Commons */
+  sourceUrl: string
+  /** true — картинку улучшила нейросеть (фон и свет) */
+  changed: boolean
+}
+
 export type Product = {
   id: string
   sku: string
@@ -17,6 +30,8 @@ export type Product = {
   color: string
   /** Changes with every new picture, so browsers and KV never serve the old one */
   imageVersion: string
+  /** Автор и лицензия картинки; null — своя или нарисованная нейросетью */
+  imageCredit: ImageCredit | null
 }
 
 export type InventoryResponse = {
