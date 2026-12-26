@@ -78,6 +78,12 @@ const nameColors: [RegExp, string][] = [
 // Подробности, которые меняют внешний вид.
 function details(name: string) {
   if (/sodimm/i.test(name)) return ', small SO-DIMM for laptops'
+  // У роутеров в названии есть число антенн и портов LAN: просим именно столько.
+  const antennas = name.match(/(\d+)\s+(?:фиксированн\S*\s+)?(?:всенаправленн\S*\s+)?(?:\d+\s*дБи\s+)?антенн/i)
+  const lan = name.match(/(\d+)\s+порт\S*\s+LAN/i)
+  if (antennas || lan) {
+    return `, with ${[antennas && `exactly ${antennas[1]} antennas`, lan && `exactly ${lan[1]} LAN ports`].filter(Boolean).join(' and ')}`
+  }
   const ports = name.match(/(\d+)[- ]порт/i)
   return ports && Number(ports[1]) > 1 ? ` with ${ports[1]} ports` : ''
 }

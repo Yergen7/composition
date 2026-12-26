@@ -6,6 +6,8 @@ import type { ImageCredit } from './inventory.ts'
 export const SUITABLE = 6
 
 export type Candidate = {
+  /** Год, когда файл загрузили на Commons */
+  year: number
   /** Адрес картинки на нашем сайте (Worker берёт её с Wikimedia Commons) */
   thumbUrl: string
   credit: ImageCredit

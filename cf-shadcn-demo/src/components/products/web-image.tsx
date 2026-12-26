@@ -205,6 +205,7 @@ export function useWebImage({
                     </Badge>
                     <span>{candidate.score}/10</span>
                     {result.best === index && <span className="font-medium">· выбрала модель</span>}
+                    {candidate.year > 0 && <span className="text-muted-foreground">· загружено в {candidate.year}</span>}
                   </span>
                   <span className="line-clamp-4 text-xs text-muted-foreground">{candidate.comment}</span>
                 </button>

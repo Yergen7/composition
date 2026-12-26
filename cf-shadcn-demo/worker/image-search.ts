@@ -12,6 +12,8 @@ const UA = 'cf-shadcn-demo-warehouse/1.0 (school demo project)'
 const COMMONS = 'https://commons.wikimedia.org/w/api.php'
 const SHOWN = 5 // сколько картинок смотрит модель
 const MAX_THUMB = 2 * 1024 * 1024
+// На Commons много старых снимков, а нужны современные устройства: загрузки новее этого года идут первыми.
+const RECENT = 2016
 
 // Wikimedia отдаёт миниатюры только стандартных размеров (500, 960…): на остальные отвечает ошибкой.
 const THUMB_WIDTH = '500'
@@ -22,6 +24,13 @@ const isCommonsImage = (url: URL) =>
 class Busy extends Error {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Внешний сервис может зависнуть: ждём ответ не дольше, чем сказано, и идём дальше.
+const FETCH_LIMIT = 10_000
+const MODEL_LIMIT = 25_000
+function within<T>(promise: Promise<T>, ms: number, what: string) {
+  return Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what}: нет ответа`)), ms))])
+}
 
 // Описания на Commons приходят с HTML-тегами: оставляем только текст.
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' }
@@ -39,8 +48,9 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 // ── 1. Модель переводит название в короткий запрос ────────────────────────────
 
+// Возвращает запросы и вид товара («wireless router»): по виду модель потом решает, тот ли это предмет.
 async function makeQueries(ai: AiRunner, name: string, category: string) {
-  const reply = (await ai.run(MODEL, {
+  const reply = (await within(ai.run(MODEL, {
     messages: [
       {
         role: 'user',
@@ -59,14 +69,14 @@ async function makeQueries(ai: AiRunner, name: string, category: string) {
     chat_template_kwargs: { enable_thinking: false },
     temperature: 0, // один и тот же товар даёт один и тот же запрос, и кеш Commons срабатывает
     max_completion_tokens: 150,
-  })) as { choices?: { message?: { content?: string | null } }[] }
+  }), MODEL_LIMIT, 'составление запроса')) as { choices?: { message?: { content?: string | null } }[] }
 
   const raw = extractJson(reply.choices?.[0]?.message?.content ?? '')
   // Запрос уходит на чужой сайт, поэтому оставляем в нём только латиницу, цифры и несколько знаков.
   const clean = (value: unknown) =>
     typeof value === 'string' ? value.replace(/[^A-Za-z0-9 .+\-/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : ''
-  const queries = [clean(raw?.query), clean(raw?.fallback)].filter((query) => query.length >= 2)
-  return [...new Set(queries)]
+  const queries = [...new Set([clean(raw?.query), clean(raw?.fallback)].filter((query) => query.length >= 2))]
+  return { queries, kind: clean(raw?.fallback) || queries[0] || '' }
 }
 
 // ── 2. Worker ищет картинки в Wikimedia Commons ──────────────────────────────
@@ -78,17 +88,19 @@ type CommonsPage = {
     thumburl?: string
     descriptionurl?: string
     mime?: string
+    timestamp?: string
     width?: number
     height?: number
     extmetadata?: Record<string, { value?: unknown } | undefined>
   }[]
 }
 type CommonsReply = { error?: { code: string }; query?: { pages?: Record<string, CommonsPage> } }
-type Hit = { thumbUrl: string; credit: ImageCredit }
+type Hit = { thumbUrl: string; credit: ImageCredit; year: number }
+const isRecent = (hit: Hit) => hit.year >= RECENT
 
 // Результаты одного и того же запроса час хранятся в кеше: повторный поиск не нагружает Wikimedia.
 async function commonsSearch(query: string): Promise<Hit[]> {
-  const cacheKey = new Request(`https://commons-search.cache/?v=2&n=40&q=${encodeURIComponent(query)}`)
+  const cacheKey = new Request(`https://commons-search.cache/?v=3&n=40&q=${encodeURIComponent(query)}`)
   const cached = await caches.default.match(cacheKey)
   if (cached) return (await cached.json()) as Hit[]
 
@@ -107,7 +119,7 @@ async function commonsRequest(query: string): Promise<Hit[]> {
     gsrsearch: query,
     gsrlimit: '40', // многие результаты — схемы и мелкие файлы, которые отсеются ниже
     prop: 'imageinfo',
-    iiprop: 'url|mime|size|extmetadata',
+    iiprop: 'url|mime|size|timestamp|extmetadata',
     iiurlwidth: THUMB_WIDTH,
     iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl',
   }).toString()
@@ -115,8 +127,8 @@ async function commonsRequest(query: string): Promise<Hit[]> {
   // Поиск Commons часто отвечает «перегружен»: пробуем ещё несколько раз с паузой.
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt) await sleep(2500)
-    const res = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } })
-    const body = (await res.json().catch(() => null)) as CommonsReply | null
+    const res = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(FETCH_LIMIT) }).catch(() => null)
+    const body = (await res?.json().catch(() => null)) as CommonsReply | null
     if (!body) continue // «Слишком много запросов» приходит обычным текстом
     if (body.error) {
       if (body.error.code === 'cirrussearch-too-busy-error') continue
@@ -139,6 +151,7 @@ async function commonsRequest(query: string): Promise<Hit[]> {
       if (!license) continue // без лицензии нечего указать рядом с картинкой
       const licenseUrl = plain(meta.LicenseUrl?.value, 300).replace(/^http:\/\//, 'https://')
       hits.push({
+        year: Number(info.timestamp?.slice(0, 4)) || 0,
         thumbUrl: info.thumburl,
         credit: {
           title: page.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').slice(0, 200),
@@ -172,9 +185,10 @@ async function fetchThumb(address: string): Promise<Upload | null> {
 
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await sleep(1500)
-    const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'manual' }).catch(() => null)
+    const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_LIMIT) }).catch(() => null)
     if (!res?.ok) continue
-    const bytes = await res.arrayBuffer()
+    const bytes = await res.arrayBuffer().catch(() => null)
+    if (!bytes) continue
     if (bytes.byteLength > MAX_THUMB) return null
     const type = imageType(new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength)))
     if (!type) return null
@@ -196,17 +210,20 @@ export async function foundImage(request: Request) {
 
 // ── 3. Модель смотрит на каждую картинку и ставит оценку ──────────────────────
 
-type Look = { seen: string; photo: boolean; same: boolean; exact: boolean; extra: string; clean: boolean; sharp: boolean; watermark: boolean }
+type Look = { seen: string; photo: boolean; modern: boolean; same: boolean; exact: boolean; extra: string; clean: boolean; sharp: boolean; watermark: boolean }
 
-function lookPrompt(name: string, category: string) {
+function lookPrompt(name: string, category: string, year: number, kind: string) {
   return [
     'Ты выбираешь фото товара для карточки в магазине компьютерной техники. Фото взято из интернета.',
-    `Название товара: «${name}»`,
+    kind && `Нужный вид товара: «${kind}».`,
+    `Полное название товара (чтобы сравнить марку и модель): «${name}»`,
     category && `Категория: ${category}`,
+    year && `Фото загружено на Commons в ${year} году, поэтому устройство на нём не новее.`,
     'Ответь только JSON с полями:',
-    '"seen" — что на картинке, 2–6 слов;',
+    '"seen" — что на картинке, 2–6 слов по-русски;',
     '"photo" — true, только если это настоящая фотография самого предмета; схема, рисунок, чертёж, логотип, скриншот и иллюстрация — false;',
-    '"same_product" — true, если на фото именно тот вид товара, что в названии (мышь, монитор, процессор…), даже другой марки. Похожий, но другой предмет (плата вместо процессора, коробка вместо устройства, часть вместо целого) — false;',
+    '"same_product" — true, если на фото именно тот вид товара, что в строке «Нужный вид товара», любой марки и любого года. Марка, модель и возраст на этот ответ не влияют. Похожий, но другой предмет (плата вместо процессора, коробка вместо устройства, часть вместо целого) — false;',
+    '"modern" — true, если это современное устройство, которое ещё продают или которое выглядит актуально; false, если оно явно устаревшее: ЭЛТ-монитор, ретро-компьютер, роутер, адаптер или флешка 2000-х и 2010-х годов, старые разъёмы. Для вещей, которые не стареют (кабель, коннектор, термопаста, патч-корд), true;',
     '"exact" — true только если видна марка или модель из названия или это явно тот же предмет, а не просто похожий;',
     '"extra" — люди, руки, другие предметы и упаковка рядом, коротко; если нет — пустая строка;',
     '"clean_background" — true, если фон чистый и ничего не отвлекает;',
@@ -223,8 +240,9 @@ function parseLook(text: string): Look | null {
   if (!raw || typeof raw.same_product !== 'boolean') return null
   return {
     seen: short(raw.seen) || 'предмет',
-    // Если модель не ответила про фотографию, не придираемся.
+    // Если модель не ответила про фотографию или возраст устройства, не придираемся.
     photo: raw.photo !== false,
+    modern: raw.modern !== false,
     same: raw.same_product,
     exact: raw.exact === true,
     extra: short(raw.extra),
@@ -238,6 +256,7 @@ function parseLook(text: string): Look | null {
 function grade(look: Look): Pick<Candidate, 'score' | 'verdict' | 'comment'> {
   if (!look.photo) return { score: 0, verdict: 'bad', comment: `Это не фото товара: ${look.seen}.` }
   if (!look.same) return { score: 0, verdict: 'bad', comment: `Не тот товар: ${look.seen}.` }
+  if (!look.modern) return { score: 0, verdict: 'bad', comment: `Устаревшая модель: ${look.seen}.` }
 
   let score = 5
   if (look.exact) score += 2
@@ -258,13 +277,13 @@ function grade(look: Look): Pick<Candidate, 'score' | 'verdict' | 'comment'> {
   return { score, verdict, comment: `${capital(look.seen)}: ${notes.join(', ')}.` }
 }
 
-async function lookAt(ai: AiRunner, name: string, category: string, image: Upload) {
-  const reply = (await ai.run(MODEL, {
-    messages: [{ role: 'user', content: [{ type: 'text', text: lookPrompt(name, category) }, part(image)] }],
+async function lookAt(ai: AiRunner, name: string, category: string, image: Upload, year: number, kind: string) {
+  const reply = (await within(ai.run(MODEL, {
+    messages: [{ role: 'user', content: [{ type: 'text', text: lookPrompt(name, category, year, kind) }, part(image)] }],
     chat_template_kwargs: { enable_thinking: false },
     temperature: 0.1,
     max_completion_tokens: 300,
-  })) as { choices?: { message?: { content?: string | null } }[] }
+  }), MODEL_LIMIT, 'оценка картинки')) as { choices?: { message?: { content?: string | null } }[] }
   return parseLook(reply.choices?.[0]?.message?.content ?? '')
 }
 
@@ -278,32 +297,34 @@ export async function searchImages(request: Request, ai: AiRunner) {
   if (Object.keys(errors).length) return Response.json({ errors }, { status: 400 })
 
   try {
-    const queries = await makeQueries(ai, name, category)
+    const { queries, kind } = await makeQueries(ai, name, category)
     if (!queries.length) return Response.json({ error: 'Нейросеть не смогла составить запрос по названию' }, { status: 502 })
 
-    // Сначала точный запрос; если картинок меньше пяти, добавляем общий по виду товара.
+    // Сначала точный запрос; если свежих картинок меньше пяти, добавляем общий по виду товара.
     const hits: Hit[] = []
     const used: string[] = []
     for (const query of queries) {
-      if (hits.length >= SHOWN) break
+      if (hits.filter(isRecent).length >= SHOWN) break
       used.push(query)
       for (const hit of await commonsSearch(query)) {
-        if (hits.length < SHOWN && !hits.some((known) => known.credit.sourceUrl === hit.credit.sourceUrl)) hits.push(hit)
+        if (!hits.some((known) => known.credit.sourceUrl === hit.credit.sourceUrl)) hits.push(hit)
       }
     }
+    // Новые загрузки первыми, внутри группы порядок Commons сохраняется.
+    const chosen = [...hits].sort((a, b) => Number(isRecent(b)) - Number(isRecent(a))).slice(0, SHOWN)
 
     // Картинки скачиваем и показываем модели одновременно.
     let failed = 0
     const checked = await Promise.all(
-      hits.map(async (hit): Promise<Candidate | null> => {
+      chosen.map(async (hit): Promise<Candidate | null> => {
         const image = await fetchThumb(hit.thumbUrl)
         if (!image) return null
-        const look = await lookAt(ai, name, category, image).catch(() => null)
+        const look = await lookAt(ai, name, category, image, hit.year, kind).catch(() => null)
         if (!look) {
           failed++
-          return { thumbUrl: proxy(hit.thumbUrl), credit: hit.credit, score: 0, verdict: 'doubtful', comment: 'Оценить картинку не получилось.' }
+          return { year: hit.year, thumbUrl: proxy(hit.thumbUrl), credit: hit.credit, score: 0, verdict: 'doubtful', comment: 'Оценить картинку не получилось.' }
         }
-        return { thumbUrl: proxy(hit.thumbUrl), credit: hit.credit, ...grade(look) }
+        return { year: hit.year, thumbUrl: proxy(hit.thumbUrl), credit: hit.credit, ...grade(look) }
       }),
     )
     const candidates = checked.filter((candidate): candidate is Candidate => candidate !== null)
@@ -321,7 +342,7 @@ export async function searchImages(request: Request, ai: AiRunner) {
     const message = !candidates.length
       ? 'Картинок по этому названию не нашлось.'
       : best === null
-        ? 'Подходящей картинки не нашлось: найденные не тот товар или плохого качества.'
+        ? 'Подходящей картинки не нашлось: найденные не тот товар, устаревшие или плохого качества.'
         : `Лучшая — №${best + 1}.`
     return Response.json({ queries: used, candidates, best, message } satisfies SearchResult)
   } catch (error) {

@@ -24,6 +24,27 @@ const labels: Record<Picked['source'], string> = {
 // Оценка относится к конкретной картинке (blob): при смене картинки старая оценка не показывается.
 type Review = { blob: Blob; result?: ImageReview; failed?: boolean }
 
+// Сколько раз рисовать заново, если оценщик находит расхождение с описанием, и какой вердикт лучше.
+const MAX_TRIES = 3
+const RANK = { good: 2, doubtful: 1, bad: 0 }
+
+// Просит другую модель посмотреть на картинку. Для улучшенного фото сравнивает с исходным.
+async function requestReview(
+  details: object,
+  blob: Blob,
+  source: Picked['source'],
+  original?: Blob,
+): Promise<ImageReview> {
+  const form = new FormData()
+  const mode = source === 'improved' || source === 'found-improved' ? 'improve' : 'generate'
+  form.append('data', JSON.stringify({ mode, ...details }))
+  form.append('image', blob, 'image')
+  if (original) form.append('original', original, 'original')
+  const res = await fetch('/api/images/review', { method: 'POST', body: form })
+  if (!res.ok) throw await apiError(res)
+  return (await res.json()) as ImageReview
+}
+
 export function ImagePicker({
   currentUrl,
   currentCredit,
@@ -47,6 +68,7 @@ export function ImagePicker({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [review, setReview] = useState<Review | null>(null)
+  const [progress, setProgress] = useState('')
   const input = useRef<HTMLInputElement>(null)
 
   const photoUrl = useObjectUrl(photo)
@@ -62,14 +84,7 @@ export function ImagePicker({
   async function evaluate(blob: Blob, source: Picked['source'], original?: Blob) {
     setReview({ blob })
     try {
-      const form = new FormData()
-      const mode = source === 'improved' || source === 'found-improved' ? 'improve' : 'generate'
-      form.append('data', JSON.stringify({ mode, ...details }))
-      form.append('image', blob, 'image')
-      if (original) form.append('original', original, 'original')
-      const res = await fetch('/api/images/review', { method: 'POST', body: form })
-      if (!res.ok) throw await apiError(res)
-      setReview({ blob, result: (await res.json()) as ImageReview })
+      setReview({ blob, result: await requestReview(details, blob, source, original) })
     } catch {
       setReview({ blob, failed: true })
     }
@@ -107,11 +122,30 @@ export function ImagePicker({
       const original = await preparePhoto(photo!, 511, true)
       return { blob: await requestPreview({ mode: 'improve' }, original), original }
     })
-  // Нейросеть отдаёт крупную картинку: уменьшаем, чтобы не занимать лишнее место в KV.
-  const generate = () =>
-    run('generated', async () => ({
-      blob: await preparePhoto(await requestPreview({ mode: 'generate', ...details }), 640),
-    }))
+  // Рисует по названию и описанию. Если оценщик находит расхождение (лишняя антенна, не те порты, кривая надпись),
+  // рисует заново, до трёх раз, и оставляет лучшую попытку.
+  async function generate() {
+    setWorking(true)
+    setMessage('')
+    try {
+      let best: { blob: Blob; result: ImageReview | null } | null = null
+      for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
+        // Нейросеть отдаёт крупную картинку: уменьшаем, чтобы не занимать лишнее место в KV.
+        const blob = await preparePhoto(await requestPreview({ mode: 'generate', ...details }), 640)
+        const result = await requestReview(details, blob, 'generated').catch(() => null)
+        if (!best || (result && (!best.result || RANK[result.verdict] > RANK[best.result.verdict]))) best = { blob, result }
+        if (!result || result.verdict === 'good') break
+        if (attempt < MAX_TRIES) setProgress(`Попытка ${attempt} не подошла: ${result.comment} Рисую заново (${attempt + 1} из ${MAX_TRIES})…`)
+      }
+      onChange({ blob: best!.blob, source: 'generated' })
+      setReview({ blob: best!.blob, result: best!.result ?? undefined, failed: !best!.result })
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Не получилось')
+    } finally {
+      setProgress('')
+      setWorking(false)
+    }
+  }
 
   const web = useWebImage({ details, onChange, onBusy: setWorking, evaluate, onDraw: generate })
 
@@ -214,7 +248,7 @@ export function ImagePicker({
       <p role="status" className="text-sm text-destructive">
         {message || error}
       </p>
-      {busy && <p className="text-sm text-muted-foreground">Нейросеть работает, это займёт несколько секунд…</p>}
+      {busy && <p className="text-sm text-muted-foreground">{progress || 'Нейросеть работает, это займёт несколько секунд…'}</p>}
     </fieldset>
   )
 }
