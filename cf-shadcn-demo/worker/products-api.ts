@@ -5,7 +5,7 @@ import { readUpload, type Upload } from './upload.ts'
 
 type Env = { DB: D1Database; IMAGES: KVNamespace }
 
-const SELECT = `SELECT p.id, p.sku, p.name, p.description, p.category, COALESCE(s.qty, 0) AS stock,
+const SELECT = `SELECT p.id, p.sku, p.name, p.brand, p.model, p.description, p.category, COALESCE(s.qty, 0) AS stock,
     p.min_stock AS minStock, p.price, p.location, p.color, p.image_version AS imageVersion,
     p.image_credit AS imageCredit
   FROM products p LEFT JOIN stock s ON s.product_id = p.id`
@@ -37,6 +37,8 @@ export async function readProduct(db: D1Database, id: string) {
 // Какие поля можно менять и в каких колонках они лежат (остаток — отдельно, в таблице stock).
 const COLUMNS = {
   name: 'name',
+  brand: 'brand',
+  model: 'model',
   description: 'description',
   category: 'category',
   price: 'price',
@@ -57,6 +59,8 @@ function pickFields(data: Record<string, unknown>) {
   return fields
 }
 
+const SOURCES = ['https://icecat.biz/', 'https://commons.wikimedia.org/wiki/']
+
 // Данные об авторе приходят со страницы, поэтому проверяем каждое поле. undefined — данные испорчены.
 function checkCredit(value: unknown): ImageCredit | null | undefined {
   if (value === null || value === undefined) return null
@@ -69,7 +73,7 @@ function checkCredit(value: unknown): ImageCredit | null | undefined {
   const licenseUrl = text(raw.licenseUrl, 300)
   const sourceUrl = text(raw.sourceUrl, 500)
   if (title === null || author === null || license === null || licenseUrl === null || sourceUrl === null) return undefined
-  if (!license || !sourceUrl.startsWith('https://commons.wikimedia.org/wiki/')) return undefined
+  if (!license || !SOURCES.some((source) => sourceUrl.startsWith(source))) return undefined
   if (licenseUrl && !licenseUrl.startsWith('https://')) return undefined
   if (typeof raw.changed !== 'boolean') return undefined
   return { title, author, license, licenseUrl, sourceUrl, changed: raw.changed }
@@ -89,7 +93,7 @@ export async function createProduct(request: Request, env: Env) {
   const upload = await readUpload(request)
   if (upload instanceof Response) return upload
 
-  const fields = pickFields({ description: '', color: '', minStock: 0, ...upload.data })
+  const fields = pickFields({ brand: '', model: '', description: '', color: '', minStock: 0, ...upload.data })
   // Обязательные поля проверяются, даже если их не прислали.
   const errors = validateProduct({ name: '', category: '', price: NaN, stock: NaN, ...fields })
   if (Object.keys(errors).length) return invalid(errors)
@@ -103,8 +107,8 @@ export async function createProduct(request: Request, env: Env) {
   // batch выполняется одной транзакцией: товар и его остаток появляются вместе.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO products (id, sku, name, description, category, min_stock, price, location, color, image_version, image_credit, sort)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '—', ?8, ?9, ?10, ?11)`,
+      `INSERT INTO products (id, sku, name, description, category, min_stock, price, location, color, image_version, image_credit, sort, brand, model)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '—', ?8, ?9, ?10, ?11, ?12, ?13)`,
     ).bind(
       id,
       `NEW-${id.slice(0, 8).toUpperCase()}`,
@@ -117,6 +121,8 @@ export async function createProduct(request: Request, env: Env) {
       version,
       upload.image && credit ? JSON.stringify(credit) : '',
       -Date.now(), // новые товары — в начале списка
+      input.brand,
+      input.model,
     ),
     env.DB.prepare('INSERT INTO stock (product_id, qty) VALUES (?1, ?2)').bind(id, input.stock),
   ])

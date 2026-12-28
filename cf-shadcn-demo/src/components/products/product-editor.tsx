@@ -20,6 +20,8 @@ type Form = Record<keyof ProductFields, string>
 
 const toForm = (product: Product | null): Form => ({
   name: product?.name ?? '',
+  brand: product?.brand ?? '',
+  model: product?.model ?? '',
   description: product?.description ?? '',
   category: product?.category ?? '',
   color: product?.color ?? '',
@@ -33,6 +35,8 @@ const number = (text: string) => (text.trim() === '' ? NaN : Number(text))
 
 const toFields = (form: Form): ProductFields => ({
   name: form.name.trim(),
+  brand: form.brand.trim(),
+  model: form.model.trim(),
   description: form.description.trim(),
   category: form.category.trim(),
   color: form.color,
@@ -175,6 +179,14 @@ export function ProductEditor({
         <Field label="Название" error={errorFor('name')}>
           {(props) => <Input {...props} {...bind('name')} />}
         </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Марка" error={errorFor('brand')}>
+            {(props) => <Input {...props} {...bind('brand')} placeholder="TP-Link" />}
+          </Field>
+          <Field label="Код модели" error={errorFor('model')}>
+            {(props) => <Input {...props} {...bind('model')} placeholder="LS1005G" />}
+          </Field>
+        </div>
         <Field label="Описание" error={errorFor('description')}>
           {(props) => (
             <textarea {...props} {...bind('description')} rows={3} maxLength={MAX_DESCRIPTION} className={`${control} py-1.5`} />
@@ -220,6 +232,10 @@ export function ProductEditor({
           error={serverErrors.image}
           onChange={setPicked}
           onBusy={setDrawing}
+          onIdentity={({ brand, model }) =>
+            // Подставляем найденное в названии, только если вы сами ничего не ввели.
+            setForm((current) => (current.brand || current.model ? current : { ...current, brand, model }))
+          }
         />
 
         <p role="status" className="text-sm text-destructive">

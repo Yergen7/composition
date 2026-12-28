@@ -17,6 +17,8 @@ export default defineConfig(() => ({
       IMAGES: bindings.kv({ id: 'cef76d35894b4a2abc6870a1fa0c5327' }),
       // Workers AI рисует картинки новых товаров; и при npm run dev он работает в облаке
       AI: bindings.ai({ dev: { remote: true } }),
+      // Имя пользователя Icecat (не секрет, пароль для поиска не нужен).
+      ICECAT_USER: bindings.text('yergen7'),
     },
     assets: {
       // Single-page app: unknown paths fall back to index.html

@@ -16,7 +16,7 @@ export function ImageCreditLine({ credit }: { credit: ImageCredit }) {
       )}
       {' · '}
       <a href={credit.sourceUrl} target="_blank" rel="noopener noreferrer" className={link}>
-        источник: Wikimedia Commons
+        источник: {credit.sourceUrl.startsWith('https://icecat.biz/') ? 'Icecat' : 'Wikimedia Commons'}
       </a>
       {credit.changed && ' · изменено нейросетью (фон и свет)'}
     </p>

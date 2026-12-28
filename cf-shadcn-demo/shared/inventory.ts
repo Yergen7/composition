@@ -1,13 +1,13 @@
 // Types shared by the Worker API and the React app.
 
-/** Откуда картинка, если она найдена в интернете (Wikimedia Commons) */
+/** Откуда картинка, если она найдена в интернете (Icecat или Wikimedia Commons) */
 export type ImageCredit = {
   title: string
   author: string
   license: string
   /** Ссылка на текст лицензии, если она есть */
   licenseUrl: string
-  /** Страница файла на Wikimedia Commons */
+  /** Страница товара в Icecat или файла на Wikimedia Commons */
   sourceUrl: string
   /** true — картинку улучшила нейросеть (фон и свет) */
   changed: boolean
@@ -17,6 +17,9 @@ export type Product = {
   id: string
   sku: string
   name: string
+  /** Марка и код модели от производителя: по ним ищется точная картинка. Пусто — неизвестны */
+  brand: string
+  model: string
   description: string
   category: string
   /** Units currently in the warehouse */
@@ -44,7 +47,7 @@ export const COLORS = ['Чёрный', 'Белый', 'Серый', 'Красны
 /** What the product editor can change */
 export type ProductFields = Pick<
   Product,
-  'name' | 'description' | 'category' | 'price' | 'color' | 'stock' | 'minStock'
+  'name' | 'brand' | 'model' | 'description' | 'category' | 'price' | 'color' | 'stock' | 'minStock'
 >
 
 export type FieldErrors = Partial<Record<keyof ProductFields | 'image', string>>
@@ -59,12 +62,14 @@ const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as num
 // Одни и те же проверки для страницы и для Worker'а. Проверяются только переданные поля.
 export function validateProduct(fields: Partial<Record<keyof ProductFields, unknown>>): FieldErrors {
   const errors: FieldErrors = {}
-  const { name, description, category, price, color, stock, minStock } = fields
+  const { name, brand, model, description, category, price, color, stock, minStock } = fields
 
   if ('name' in fields) {
     if (typeof name !== 'string' || !name.trim()) errors.name = 'Введите название'
     else if (name.trim().length > 300) errors.name = 'Не длиннее 300 знаков'
   }
+  if ('brand' in fields && (typeof brand !== 'string' || brand.trim().length > 60)) errors.brand = 'Не длиннее 60 знаков'
+  if ('model' in fields && (typeof model !== 'string' || model.trim().length > 60)) errors.model = 'Не длиннее 60 знаков'
   if ('category' in fields) {
     if (typeof category !== 'string' || !category.trim()) errors.category = 'Укажите категорию'
     // «Все» занято кнопкой фильтра.

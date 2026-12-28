@@ -1,4 +1,4 @@
-// «Найти в интернете»: поиск картинки в Wikimedia Commons, выбор лучшей, улучшение нейросетью, «до» и «после».
+// «Найти в интернете»: поиск картинки в каталоге Icecat и в Wikimedia Commons, выбор лучшей, улучшение нейросетью, «до» и «после».
 import { useRef, useState, type ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -27,14 +27,17 @@ export function useWebImage({
   onBusy,
   evaluate,
   onDraw,
+  onIdentity,
 }: {
-  details: Pick<ProductFields, 'name' | 'category'>
+  details: Pick<ProductFields, 'name' | 'brand' | 'model' | 'category'>
   onChange: (picked: Picked) => void
   onBusy: (busy: boolean) => void
   /** Просит другую модель оценить улучшенную картинку */
   evaluate: (blob: Blob, source: Picked['source'], original?: Blob) => Promise<void>
   /** «Нарисовать нейросетью», если из найденного ничего не подошло */
   onDraw: () => void
+  /** Марка и код модели, по которым искали */
+  onIdentity: (identity: SearchResult['identity']) => void
 }) {
   const [web, setWeb] = useState<Web | null>(null)
   const [chosen, setChosen] = useState<number | null>(null)
@@ -101,9 +104,16 @@ export function useWebImage({
     try {
       patch(index, { state: 'loading' })
       const res = await fetch(candidate.thumbUrl)
-      if (!res.ok) throw new Error('Картинка с Wikimedia сейчас не открывается')
+      if (!res.ok) throw new Error('Картинка сейчас не открывается')
       // Перекодируем в JPEG: заодно из файла уходят скрытые данные.
-      patch(index, { before: await preparePhoto(await res.blob(), 1024), state: 'improving' })
+      const before = await preparePhoto(await res.blob(), 1024)
+      // Фото из каталога уже на чистом фоне, а нейросеть могла бы изменить детали: улучшаем его только по кнопке.
+      if (candidate.source === 'icecat') {
+        patch(index, { before, state: 'ready', side: 'before' })
+        select(index)
+        return
+      }
+      patch(index, { before, state: 'improving' })
       select(index) // пока идёт улучшение, оригинал уже можно сохранить
       await improve(index)
     } catch (e) {
@@ -129,12 +139,13 @@ export function useWebImage({
     try {
       const res = await fetch('/api/images/search', {
         method: 'POST',
-        body: JSON.stringify({ name: details.name, category: details.category }),
+        body: JSON.stringify({ name: details.name, brand: details.brand, model: details.model, category: details.category }),
       })
       if (!res.ok) throw await apiError(res)
       const result = (await res.json()) as SearchResult
       resultRef.current = result
       setWeb({ status: 'done', result })
+      onIdentity(result.identity)
       if (result.best !== null) await choose(result.best)
     } catch (e) {
       setWeb({ status: 'error', message: errorText(e) })
@@ -151,7 +162,7 @@ export function useWebImage({
 
   let panel: ReactNode = null
   if (web?.status === 'searching') {
-    panel = <p className="text-muted-foreground">Ищу картинки в Wikimedia Commons и оцениваю их нейросетью…</p>
+    panel = <p className="text-muted-foreground">Ищу фото по марке и коду модели в каталоге Icecat, потом в Wikimedia Commons…</p>
   } else if (web?.status === 'error') {
     panel = (
       <>
@@ -166,13 +177,18 @@ export function useWebImage({
     )
   } else if (web?.status === 'done') {
     const { result } = web
+    const fromIcecat = chosen !== null && result.candidates[chosen].source === 'icecat'
     const credit = chosen === null ? null : result.candidates[chosen].credit
     const selected: Side = stage?.after ? stage.side : 'before'
     panel = (
       <>
         <p className="text-muted-foreground">
-          Модель составила {result.queries.length > 1 ? 'запросы' : 'запрос'}:{' '}
-          {result.queries.map((query) => `«${query}»`).join(', ')}. Найдено картинок: {result.candidates.length}.
+          {result.identity.brand || result.identity.model
+            ? `Искали: ${result.identity.brand || 'марка не указана'}, ${result.identity.model || 'код не указан'}. `
+            : ''}
+          {result.catalog}
+          {result.queries.length > 0 &&
+            ` Запросы в Wikimedia Commons: ${result.queries.map((query) => `«${query}»`).join(', ')}, картинок: ${result.candidates.length}.`}
         </p>
         <p className="font-medium">{result.message}</p>
         {result.best === null && <div>{draw}</div>}
@@ -180,7 +196,7 @@ export function useWebImage({
         {result.candidates.length > 0 && (
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {result.candidates.map((candidate, index) => (
-              <li key={candidate.credit.sourceUrl}>
+              <li key={candidate.thumbUrl}>
                 <button
                   type="button"
                   aria-pressed={chosen === index}
@@ -201,10 +217,14 @@ export function useWebImage({
                     <Badge
                       variant={candidate.verdict === 'good' ? 'secondary' : candidate.verdict === 'bad' ? 'destructive' : 'outline'}
                     >
-                      {verdictLabels[candidate.verdict]}
+                      {candidate.exact && candidate.verdict !== 'bad'
+                        ? 'Точная модель'
+                        : candidate.verdict === 'doubtful' && (result.identity.brand || result.identity.model)
+                          ? 'Похожий товар'
+                          : verdictLabels[candidate.verdict]}
                     </Badge>
-                    <span>{candidate.score}/10</span>
-                    {result.best === index && <span className="font-medium">· выбрала модель</span>}
+                    {candidate.source === 'commons' && <span>{candidate.score}/10</span>}
+                    {result.best === index && candidate.source === 'commons' && <span className="font-medium">· выбрала модель</span>}
                     {candidate.year > 0 && <span className="text-muted-foreground">· загружено в {candidate.year}</span>}
                   </span>
                   <span className="line-clamp-4 text-xs text-muted-foreground">{candidate.comment}</span>
@@ -216,11 +236,15 @@ export function useWebImage({
 
         {chosen !== null && stage && credit && (
           <div className="flex flex-col gap-2 border-t pt-2">
-            <p className="font-medium">Картинка №{chosen + 1}: до и после улучшения. Сохранится та, которую вы выберете.</p>
+            <p className="font-medium">
+              {fromIcecat && !stage.after
+                ? `Картинка №${chosen + 1} сохранится как есть. Улучшать её не обязательно: нейросеть может изменить детали.`
+                : `Картинка №${chosen + 1}: до и после улучшения. Сохранится та, которую вы выберете.`}
+            </p>
             <div className="flex flex-wrap gap-3">
               <SideButton
-                label="До"
-                caption="Оригинал с Commons"
+                label={fromIcecat && !stage.after ? 'Фото' : 'До'}
+                caption={fromIcecat ? 'Фото из Icecat' : 'Оригинал с Commons'}
                 url={beforeUrl}
                 selected={selected === 'before'}
                 disabled={!stage.before}
@@ -228,7 +252,7 @@ export function useWebImage({
               >
                 Загружаю…
               </SideButton>
-              <SideButton
+              {(!fromIcecat || stage.after || stage.state !== 'ready') && <SideButton
                 label="После"
                 caption="Улучшено нейросетью"
                 url={afterUrl}
@@ -237,7 +261,7 @@ export function useWebImage({
                 onSelect={() => pickSide(chosen, 'after')}
               >
                 {stage.state === 'improving' ? 'Улучшаю…' : stage.state === 'failed' ? 'Не получилось' : '…'}
-              </SideButton>
+              </SideButton>}
             </div>
             {stage.state === 'failed' && (
               <p className="text-destructive">
@@ -248,7 +272,7 @@ export function useWebImage({
             {stage.before && (stage.state === 'failed' || stage.state === 'ready') && (
               <div>
                 <Button type="button" variant="outline" size="sm" onClick={() => void improve(chosen)}>
-                  Улучшить ещё раз
+                  {stage.after || stage.state === 'failed' ? 'Улучшить ещё раз' : 'Улучшить нейросетью'}
                 </Button>
               </div>
             )}

@@ -27,6 +27,8 @@ export function ProductView({ onRetry }: { onRetry: () => void }) {
 
 function ProductCard({ product }: { product: Product }) {
   const details = [
+    ['Марка', product.brand],
+    ['Код модели', product.model],
     ['Цвет', product.color],
     ['Артикул', product.sku],
     ['Место на складе', product.location === '—' ? '' : product.location],

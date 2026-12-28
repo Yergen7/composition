@@ -11,7 +11,7 @@ import type { StockRoom } from './stock-room.ts'
 export { StockRoom } from './stock-room.ts'
 
 // Привязки из cloudflare.config.ts.
-type Env = { DB: D1Database; IMAGES: KVNamespace; AI: Ai }
+type Env = { DB: D1Database; IMAGES: KVNamespace; AI: Ai; ICECAT_USER: string }
 // Классы, которые Worker сам экспортирует, доступны через ctx.exports.
 type Context = ExecutionContext & { exports: { StockRoom: DurableObjectNamespace<StockRoom> } }
 
@@ -34,7 +34,7 @@ export default {
       return room().fetch(request)
     }
 
-    if (path === '/api/images/search' && method === 'POST') return searchImages(request, env.AI as unknown as AiRunner)
+    if (path === '/api/images/search' && method === 'POST') return searchImages(request, env.AI as unknown as AiRunner, env.ICECAT_USER)
     if (path === '/api/images/found' && method === 'GET') return foundImage(request)
     if (path === '/api/images/review' && method === 'POST') return reviewImage(request, env.AI as unknown as AiRunner)
     if (path === '/api/images/preview' && method === 'POST') return previewImage(request, env.AI as unknown as AiRunner)

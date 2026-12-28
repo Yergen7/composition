@@ -8,6 +8,7 @@ import { requestPreview } from '@/lib/image-api'
 import { preparePhoto } from '@/lib/photo'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { verdictLabels, type ImageReview } from '../../../shared/image-review.ts'
+import type { SearchResult } from '../../../shared/image-search.ts'
 import type { ImageCredit, ProductFields } from '../../../shared/inventory.ts'
 import { ImageCreditLine } from './image-credit'
 import type { Picked } from './picked'
@@ -53,16 +54,19 @@ export function ImagePicker({
   error,
   onChange,
   onBusy,
+  onIdentity,
 }: {
   currentUrl: string | null
   /** Автор и лицензия картинки, которая лежит в базе */
   currentCredit: ImageCredit | null
   /** Что сейчас введено в форме: по этому нейросеть рисует картинку и ищет её в интернете */
-  details: Pick<ProductFields, 'name' | 'description' | 'category' | 'color'>
+  details: Pick<ProductFields, 'name' | 'brand' | 'model' | 'description' | 'category' | 'color'>
   value: Picked | null
   error?: string
   onChange: (picked: Picked | null) => void
   onBusy: (busy: boolean) => void
+  /** Марка и код модели, которые поиск нашёл в названии */
+  onIdentity: (identity: SearchResult['identity']) => void
 }) {
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [busy, setBusy] = useState(false)
@@ -147,7 +151,7 @@ export function ImagePicker({
     }
   }
 
-  const web = useWebImage({ details, onChange, onBusy: setWorking, evaluate, onDraw: generate })
+  const web = useWebImage({ details, onChange, onBusy: setWorking, evaluate, onDraw: generate, onIdentity })
 
   const shown = pickedUrl ?? currentUrl
   const credit = value ? value.credit : currentCredit
