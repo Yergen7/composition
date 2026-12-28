@@ -4,31 +4,22 @@ import { EmptyState } from '@/components/common/empty-state'
 import { ImageCreditLine } from '@/components/products/image-credit'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import { useProduct } from '@/hooks/useProduct'
 import { formatMoney } from '@/lib/stock'
 import { imageUrl, type Product } from '../../shared/inventory.ts'
 
 // Страница одного товара (/product/:id): картинка, описание и данные склада.
-export function ProductView({
-  products,
-  error,
-  onRetry,
-}: {
-  products: Product[] | null
-  error: string | null
-  onRetry: () => void
-}) {
+export function ProductView({ onRetry }: { onRetry: () => void }) {
   const { id } = useParams()
+  const { product, loading, error } = useProduct(id)
 
   return (
     <>
       <Link to="/" className="self-start text-sm underline">
         ← Все товары
       </Link>
-      <DataState data={products} error={error} onRetry={onRetry}>
-        {(items) => {
-          const product = items.find((item) => item.id === id)
-          return product ? <ProductCard product={product} /> : <EmptyState>Товар не найден</EmptyState>
-        }}
+      <DataState data={loading ? null : { product }} error={error} onRetry={onRetry}>
+        {(found) => (found.product ? <ProductCard product={found.product} /> : <EmptyState>Товар не найден</EmptyState>)}
       </DataState>
     </>
   )

@@ -18,6 +18,7 @@ import { FilterButton, FilterGroup } from '@/components/products/toolbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAssistant } from '@/hooks/use-assistant'
+import { InventoryContext } from '@/hooks/inventory-context'
 import { useInventory } from '@/hooks/use-inventory'
 import { NotFoundView } from '@/views/not-found-view'
 import { OverviewView } from '@/views/overview-view'
@@ -186,21 +187,23 @@ function App() {
 
   // Адреса переключаются внутри App, поэтому после «← Все товары» раздел, поиск и список остаются как были.
   return (
-    <Routes>
-      <Route path="/" element={warehouse} />
-      <Route
-        path="/product/:id"
-        element={
-          <DashboardLayout>
-            {sidebar}
-            <PageContent>
-              <ProductView products={products} error={error} onRetry={retry} />
-            </PageContent>
-          </DashboardLayout>
-        }
-      />
-      <Route path="*" element={<NotFoundView />} />
-    </Routes>
+    <InventoryContext value={{ products, error }}>
+      <Routes>
+        <Route path="/" element={warehouse} />
+        <Route
+          path="/product/:id"
+          element={
+            <DashboardLayout>
+              {sidebar}
+              <PageContent>
+                <ProductView onRetry={retry} />
+              </PageContent>
+            </DashboardLayout>
+          }
+        />
+        <Route path="*" element={<NotFoundView />} />
+      </Routes>
+    </InventoryContext>
   )
 }
 
