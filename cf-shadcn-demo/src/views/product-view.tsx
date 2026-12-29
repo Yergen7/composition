@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -11,13 +12,20 @@ import { imageUrl, type Product } from '../../shared/inventory.ts'
 // Страница одного товара (/product/:id): картинка, описание и данные склада.
 export function ProductView({ onRetry }: { onRetry: () => void }) {
   const { id } = useParams()
-  const { product, loading, error } = useProduct(id)
+  const { product, nextId, loading, error } = useProduct(id)
 
   return (
     <>
-      <Link to="/" className="self-start text-sm underline">
-        ← Все товары
-      </Link>
+      <nav aria-label="Навигация по товарам" className="flex flex-wrap justify-between gap-4 text-sm">
+        <Link to="/" className="underline">
+          ← Все товары
+        </Link>
+        {nextId && (
+          <Link to={`/product/${nextId}`} className="underline">
+            Следующий товар →
+          </Link>
+        )}
+      </nav>
       <DataState data={loading ? null : { product }} error={error} onRetry={onRetry}>
         {(found) => (found.product ? <ProductCard product={found.product} /> : <EmptyState>Товар не найден</EmptyState>)}
       </DataState>
@@ -26,6 +34,13 @@ export function ProductView({ onRetry }: { onRetry: () => void }) {
 }
 
 function ProductCard({ product }: { product: Product }) {
+  const { id, name } = product
+
+  // Карточка остаётся на экране при переходе «Следующий товар →», меняется только id, поэтому следим за ним.
+  useEffect(() => {
+    document.title = name
+  }, [id])
+
   const details = [
     ['Марка', product.brand],
     ['Код модели', product.model],

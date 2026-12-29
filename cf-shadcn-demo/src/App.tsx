@@ -1,6 +1,6 @@
 import { LayoutDashboard, Package, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Route, Routes, useNavigate } from 'react-router'
+import { Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AskWarehouse } from '@/components/assistant/ask-warehouse'
 import { DataState } from '@/components/common/data-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -84,9 +84,12 @@ function App() {
 
   // Эффект: после отрисовки пишем число в заголовок вкладки браузера.
   // Остаток меняется кнопками − и +, поэтому total меняется и эффект срабатывает снова.
+  // App не исчезает при смене адреса, поэтому следим и за ним: после «← Все товары» заголовок нужно поставить заново.
+  // На странице товара заголовок ставит она сама, и изменение остатков не должно его затирать.
+  const onList = useLocation().pathname === '/'
   useEffect(() => {
-    document.title = `Всего товаров: ${total}`
-  }, [total])
+    if (onList) document.title = `Всего товаров: ${total}`
+  }, [total, onList])
 
   const navigate = useNavigate()
   // Меню общее для склада и страницы товара; из страницы товара пункт меню возвращает на склад.
